@@ -5,5 +5,5 @@
 	"luau-lsp.completion.imports.stringRequires.enabled": true,
 	"luau-lsp.completion.imports.useConst": true,
 	"luau-lsp.inlayHints.functionReturnTypes": true,
-	"luau-lsp.inlayHints.parameterTypes": true,
+	"luau-lsp.inlayHints.parameterTypes": true
 }
