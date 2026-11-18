@@ -5,7 +5,8 @@ indent_type = "Tabs"
 indent_width = 4
 quote_style = "AutoPreferDouble"
 call_parentheses = "Always"
-collapse_simple_statement = "Never"
+# Keeps hand-written single-line guards such as `if not x then return end`
+collapse_simple_statement = "Input"
 space_after_function_names = "Never"
 block_newline_gaps = "Never"
 
