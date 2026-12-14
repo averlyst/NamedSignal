@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed a regression in typechecking caused by newer Luau releases.
+
+### Changed
+
+- perf: `ERROR_INFO_MODE` now defaults to `"Auto"` (`"Full"` in Roblox Studio, `"Warn"` in production).
+- `Wait` and `WaitNow` now always resume the waiting thread with `task.spawn` when available, regardless of `ERROR_INFO_MODE`. Falls back to `coroutine.resume` in environments without `task`.
+
 ## [2.3.4] - 2026-10-16
 
 ### Changed
@@ -286,6 +295,7 @@ Bumped version to major 1 in accordance with Semantic Versioning 2.0,0, indicati
 
 Initial release of NamedSignal
 
+[unreleased]: https://github.com/averlyst/NamedSignal/compare/v2.3.4...HEAD
 [2.3.4]: https://github.com/averlyst/NamedSignal/compare/v2.3.3...v2.3.4
 [2.3.3]: https://github.com/averlyst/NamedSignal/compare/v2.3.2...v2.3.3
 [2.3.2]: https://github.com/averlyst/NamedSignal/compare/v2.3.1...v2.3.2

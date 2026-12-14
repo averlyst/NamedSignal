@@ -29,14 +29,15 @@
 	- "Full" uses task.spawn when available, providing the full error traceback with jump-to functionality, at the cost of worse performance.
 	- "Warn" uses coroutine.resume but outputs the error message with a simplified traceback. Better performance than "Full".
 	- "None" uses coroutine.resume but provides no error information. Best performance but not recommended for typical use.
-	"Full" is the recommended default.
+	"Auto" is the recommended default.
+
+	This only affects listener dispatch. Threads resumed by Wait/WaitNow always use task.spawn when available.
 
 	> [!CAUTION] Here be dragons!
-	> Switching to modes other than "Full" may lead to unexpected C-side issues in rare cases.
+	> Forcing "Warn" or "None" may lead to unexpected C-side issues in rare cases.
 	> It's strongly recommended that you do not change this unless you really need the extra performance and are aware of the risks.
 ]]
-const ERROR_INFO_MODE: "Auto" | "Full" | "Warn" | "None"
-	= "Full"
+const ERROR_INFO_MODE: "Auto" | "Full" | "Warn" | "None" = "Auto"
 
 -- Imports --
 -- NOTE: Not every package manager accounts for imported types/aliases when re-exporting.
@@ -45,7 +46,7 @@ const Types = require("@self/Types")
 
 -- Deferred Mutation Helpers --
 
-const function popPreservedTailNext(signal: InternalSignal): (InternalConnection?)
+const function popPreservedTailNext(signal: InternalSignal): InternalConnection?
 	const pTail = signal._pTail
 	if not pTail then return nil end
 
@@ -63,21 +64,21 @@ end
 --[[
 	Queues a mutation at the last mutation level, or creates a new one if one does not exist.
 ]]
-const function enqueueMutation(mutationList: {{Types.SignalMutation}}, mutation: Types.SignalMutation): ()
+const function enqueueMutation(mutationList: { { Types.SignalMutation } }, mutation: Types.SignalMutation): ()
 	const levels = #mutationList
 	const lastMutations = mutationList[levels]
 
 	if lastMutations then
 		table.insert(lastMutations, mutation) -- add mutation to existing last level
 	else
-		mutationList[1] = {mutation}
+		mutationList[1] = { mutation }
 	end
 end
 
 --[[
 	Queues a mutation and starts a new mutation level.
 ]]
-const function enqueueMutationLevel(mutationList: {{Types.SignalMutation}}, mutation: Types.SignalMutation): ()
+const function enqueueMutationLevel(mutationList: { { Types.SignalMutation } }, mutation: Types.SignalMutation): ()
 	const levels = #mutationList
 	const lastMutations = mutationList[levels]
 
@@ -85,7 +86,7 @@ const function enqueueMutationLevel(mutationList: {{Types.SignalMutation}}, muta
 		table.insert(lastMutations, mutation) -- add mutation to existing last level
 		mutationList[levels + 1] = {}
 	else
-		mutationList[1] = {mutation}
+		mutationList[1] = { mutation }
 		mutationList[2] = {} -- new level
 	end
 end
@@ -95,18 +96,18 @@ end
 --[[
 	Creates a thread and resumes it immediately with itself as the only argument, then returns it.
 ]]
-const function spawnThreadWithSelf<T..., U...>(func: (T...) -> (U...)): (thread)
+const function spawnThreadWithSelf<T..., U...>(func: (T...) -> U...): thread
 	const thread = coroutine.create(func)
 	coroutine.resume(thread, thread)
 	return thread
 end
 
-const function isThreadResumable(co: thread): (boolean)
+const function isThreadResumable(co: thread): boolean
 	return coroutine.status(co) == "suspended"
 end
 
 local threadL1: thread?
-const threadL2: {thread?} = {}
+const threadL2: { thread? } = {}
 
 const function cacheThread(co: thread): ()
 	if not threadL1 then
@@ -119,13 +120,13 @@ end
 --[[
 	Runs a single listener cycle on the current thread.
 ]]
-const function runListenerCycle(state: {InternalConnection}, signal: InternalSignal, ...: unknown): ()
+const function runListenerCycle(state: { InternalConnection }, signal: InternalSignal, ...: unknown): ()
 	local node = state[1]
 	while node do
 		state[1] = node._next or popPreservedTailNext(signal)
-		
+
 		node.Callback(...)
-		
+
 		-- Due to states being inaccessible to disconnections, the state may be stale.
 		-- This is an unfortunate cost we have to pay for correctness, but the more efficient dispatching technique
 		-- makes this well worth the single-digit percentage regression.
@@ -133,7 +134,7 @@ const function runListenerCycle(state: {InternalConnection}, signal: InternalSig
 			node = state[1]
 		else
 			node = node._next or popPreservedTailNext(signal)
-			state[1] = node
+			state[1] = node :: InternalConnection?
 		end
 	end
 end
@@ -152,7 +153,7 @@ end
 	Returns a dispatch thread, grabbing from cache or creating a new one.
 	Resume with a table with index 1 being the Connection node, Signal, and fire arguments.
 ]]
-const function getDispatchThread(): (thread)
+const function getDispatchThread(): thread
 	local thread: thread?
 	if threadL1 then
 		thread = threadL1
@@ -177,6 +178,8 @@ const function getDispatchThread(): (thread)
 	return thread
 end
 
+-- StyLua's chained if-expression layout is much harder to read
+-- stylua: ignore
 const resumeThread = task and (
 	if ERROR_INFO_MODE == "Full"
 		or ERROR_INFO_MODE == "Auto" and typeof(game) == "Instance" and game:GetService("RunService"):IsStudio()
@@ -203,6 +206,13 @@ const resumeThread = task and (
 	else coroutine.resume
 )
 
+--[[
+	Resumes threads awaiting a signal (<code>Wait</code>/<code>WaitNow</code>).
+	These threads are owned by the caller rather than NamedSignal, so <code>task.spawn</code> is always used when
+	available regardless of <code>ERROR_INFO_MODE</code>, falling back to <code>resumeThread</code> for portability.
+]]
+const resumeAwaitingThread = if task then task.spawn else resumeThread
+
 -- Connection Class --
 const Connection = {}
 Connection.__index = Connection
@@ -216,12 +226,18 @@ export type GenericConnection<Params...> = Types.GenericConnection<Params...>
 --- A <code>Connection</code> type that infers a signature from the given <code>RBXScriptSignal</code>.
 export type WrapConnection<OtherSignal> = Types.WrapConnection<OtherSignal>
 
+--[[
+	LUAU FIXME:	
+	Narrowed `InternalConnection`s and `InternalSignal`s (after `if x then`, `while x do`, or a field check such as
+	`if connection.Connected`) are cast back to their type where they are passed or stored. Luau 0.750 (luau-lsp
+	1.71.0) otherwise reports "Code is too complex to typecheck" on them. Remove the casts once Luau fixes it.
+]]
 type InternalConnection = Types.InternalConnection
 
 const function baseLinkConnection(connection: InternalConnection, signal: InternalSignal, tail: InternalConnection?): ()
 	if tail then -- Link the connection to the tail connection if it exists
 		tail._next = connection
-		connection._prev = tail
+		connection._prev = tail :: InternalConnection
 	else -- Otherwise, this is the first connection, set signal head to this.
 		signal._head = connection
 	end
@@ -233,7 +249,7 @@ const function linkConnection(connection: InternalConnection, signal: InternalSi
 	if connection.Connected then return end
 	connection.Connected = true
 
-	baseLinkConnection(connection, signal, signal._tail)
+	baseLinkConnection(connection :: InternalConnection, signal, signal._tail)
 end
 
 --[[
@@ -245,21 +261,21 @@ const function linkConnectionNow(connection: InternalConnection, signal: Interna
 
 	local tail = signal._tail
 	if tail then
-		baseLinkConnection(connection, signal, tail)
+		baseLinkConnection(connection :: InternalConnection, signal, tail :: InternalConnection)
 	else
 		-- In case the tail connection was disconnected during active iteration.
 		tail = signal._pTail
 		if tail then
 			if not tail._prev then
-				signal._head = connection
+				signal._head = connection :: InternalConnection
 			end
 
-			tail._next = connection
+			tail._next = connection :: InternalConnection
 		elseif not connection._prev then
-			signal._head = connection
+			signal._head = connection :: InternalConnection
 		end
 
-		signal._tail = connection
+		signal._tail = connection :: InternalConnection
 	end
 end
 
@@ -306,7 +322,7 @@ const function unlinkConnectionNow(connection: InternalConnection, signal: Inter
 	else -- This was the last link in the list, set tail to previous
 		if not prv then
 			removePreservedTailNext(signal)
-			signal._pTail = connection
+			signal._pTail = connection :: InternalConnection
 		end
 
 		signal._tail = prv
@@ -317,19 +333,20 @@ function Connection.Disconnect(self: InternalConnection): ()
 	const signal = self.Signal
 	if signal._firing then
 		enqueueMutation(signal._mutations, {
-			f = unlinkConnection, c = self
+			f = unlinkConnection,
+			c = self,
 		})
 	else
-		unlinkConnection(self, signal)
+		unlinkConnection(self, signal :: InternalSignal)
 	end
 end
 
 function Connection.DisconnectNow(self: InternalConnection): ()
 	const signal = self.Signal
 	if signal._firing then
-		unlinkConnectionNow(self, signal)
+		unlinkConnectionNow(self, signal :: InternalSignal)
 	else
-		unlinkConnection(self, signal)
+		unlinkConnection(self, signal :: InternalSignal)
 	end
 end
 
@@ -337,24 +354,25 @@ function Connection.Reconnect(self: InternalConnection): ()
 	const signal = self.Signal
 	if signal._firing then
 		enqueueMutation(signal._mutations, {
-			f = linkConnection, c = self,
+			f = linkConnection,
+			c = self,
 		})
 	else
-		linkConnection(self, signal)
+		linkConnection(self, signal :: InternalSignal)
 	end
 end
 
 function Connection.ReconnectNow(self: InternalConnection): ()
 	const signal = self.Signal
 	if signal._firing then
-		linkConnectionNow(self, self.Signal)
+		linkConnectionNow(self, self.Signal :: InternalSignal)
 	else
-		linkConnection(self, signal)
+		linkConnection(self, signal :: InternalSignal)
 	end
 end
 
 const function destroyConnection(connection: InternalConnection): ()
-	unlinkConnection(connection, connection.Signal)
+	unlinkConnection(connection, connection.Signal :: InternalSignal)
 	table.clear(connection)
 	setmetatable(connection, nil)
 end
@@ -363,7 +381,8 @@ function Connection.Destroy(self: InternalConnection): ()
 	const signal = self.Signal
 	if signal._firing then
 		enqueueMutation(signal._mutations, {
-			f = destroyConnection, c = self
+			f = destroyConnection,
+			c = self,
 		})
 	else
 		destroyConnection(self)
@@ -373,12 +392,13 @@ end
 function Connection.DestroyNow(self: InternalConnection): ()
 	const signal = self.Signal
 	if signal._firing then
-		unlinkConnectionNow(self, signal)
+		unlinkConnectionNow(self, signal :: InternalSignal)
 
 		-- We can't clear the table now, as it may be the active node and cause iterator invalidation.
 		-- Schedule it to be cleared after dispatch.
 		enqueueMutation(signal._mutations, {
-			f = table.clear :: any, c = self
+			f = table.clear :: any,
+			c = self,
 		})
 
 		setmetatable(self, nil)
@@ -404,15 +424,15 @@ export type WrapSignal<OtherSignal> = Types.WrapSignal<OtherSignal>
 
 type InternalSignal = Types.InternalSignal
 
-function Signal.GetConnections(self: InternalSignal): ({Connection})
-	const connectionList: {InternalConnection} = {}
+function Signal.GetConnections(self: InternalSignal): { Connection }
+	const connectionList: { InternalConnection } = {}
 	local connection = self._head
 	while connection do
-		table.insert(connectionList, connection)
+		connectionList[#connectionList + 1] = connection :: InternalConnection
 		connection = connection._next -- We don't need to account for pTails as we don't dispatch any listeners here.
 	end
 
-	return connectionList :: {Connection}
+	return connectionList :: { Connection }
 end
 
 const function cancelAllMutations(self: InternalSignal): ()
@@ -445,7 +465,8 @@ end
 function Signal.DisconnectAll(self: InternalSignal): ()
 	if self._firing then
 		enqueueMutation(self._mutations, {
-			f = disconnectAll, c = nil
+			f = disconnectAll,
+			c = nil,
 		})
 	else
 		disconnectAll(self)
@@ -474,7 +495,7 @@ function Signal.DisconnectAllNow(self: InternalSignal): ()
 
 		const tail = self._tail
 		if tail then
-			self._pTail = tail
+			self._pTail = tail :: InternalConnection
 			self._tail = nil
 		end
 	else
@@ -498,7 +519,8 @@ end
 function Signal.Destroy(self: InternalSignal): ()
 	if self._firing then
 		enqueueMutation(self._mutations, {
-			f = destroySignal, c = nil
+			f = destroySignal,
+			c = nil,
 		})
 	else
 		destroySignal(self)
@@ -510,7 +532,7 @@ Signal.DestroyNow = destroySignal
 --[[
 	Returns a new unlinked Connection, used for deferred connections that are scheduled to connect at a later time.
 ]]
-const function newUnlinkedConnection(signal: InternalSignal, func: (...unknown) -> ()): (InternalConnection)
+const function newUnlinkedConnection(signal: InternalSignal, func: (...unknown) -> ()): InternalConnection
 	return setmetatable({
 		Connected = false,
 		Callback = func,
@@ -518,7 +540,7 @@ const function newUnlinkedConnection(signal: InternalSignal, func: (...unknown) 
 	}, Connection) :: any
 end
 
-const function newLinkedConnection(signal: InternalSignal, func: (...unknown) -> ()): (InternalConnection)
+const function newLinkedConnection(signal: InternalSignal, func: (...unknown) -> ()): InternalConnection
 	const tail = signal._tail
 	const connection: InternalConnection = setmetatable({
 		Connected = true,
@@ -541,7 +563,7 @@ end
 --[[
 	A variant of <code>newLinkedConnection</code> that handles iterator invalidation edge cases.
 ]]
-const function newLinkedConnectionNow(signal: InternalSignal, func: (...unknown) -> ()): (InternalConnection)
+const function newLinkedConnectionNow(signal: InternalSignal, func: (...unknown) -> ()): InternalConnection
 	local tail = signal._tail
 	const connection: InternalConnection = setmetatable({
 		Connected = true,
@@ -570,11 +592,12 @@ end
 	Connects the given function to the <code>Signal</code> and returns a <code>Connection</code> that represents it.
 	Depending on the signal's fire state, returns a queued unlinked connection, or an immediately linked connection.
 ]]
-const function signalConnect(signal: InternalSignal, func: (...unknown) -> ()): (InternalConnection)
+const function signalConnect(signal: InternalSignal, func: (...unknown) -> ()): InternalConnection
 	if signal._firing then
 		const unlinked = newUnlinkedConnection(signal, func)
 		enqueueMutation(signal._mutations, {
-			f = linkConnection, c = unlinked
+			f = linkConnection,
+			c = unlinked,
 		})
 
 		return unlinked
@@ -586,7 +609,7 @@ end
 --[[
 	A variant of <code>signalConnect</code> that handles iterator invalidation edge cases.
 ]]
-const function signalConnectNow(signal: InternalSignal, func: (...unknown) -> ()): (InternalConnection)
+const function signalConnectNow(signal: InternalSignal, func: (...unknown) -> ()): InternalConnection
 	if signal._firing then
 		return newLinkedConnectionNow(signal, func)
 	else
@@ -597,7 +620,7 @@ end
 Signal.Connect = signalConnect
 Signal.ConnectNow = signalConnectNow
 
-const function signalOnce(signal: InternalSignal, func: (...unknown) -> ()): (InternalConnection)
+const function signalOnce(signal: InternalSignal, func: (...unknown) -> ()): InternalConnection
 	local connection: InternalConnection
 	connection = signalConnect(signal, function(...: unknown): ()
 		-- Even though this is not the immediate-mode method, we still use unlinkConnectionNow, as the disconnection
@@ -609,7 +632,7 @@ const function signalOnce(signal: InternalSignal, func: (...unknown) -> ()): (In
 	return connection
 end
 
-const function signalOnceNow(signal: InternalSignal, func: (...unknown) -> ()): (InternalConnection)
+const function signalOnceNow(signal: InternalSignal, func: (...unknown) -> ()): InternalConnection
 	local connection: InternalConnection
 	connection = signalConnectNow(signal, function(...: unknown): ()
 		unlinkConnectionNow(connection :: InternalConnection, signal)
@@ -625,8 +648,8 @@ Signal.OnceNow = signalOnceNow
 --[[
 	Yields the running thread, then unlinks the given connection from the signal, and returns any arguments returned from <code>coroutine.yield</code>.
 ]]
-const function safeAwaitSignal(connection: InternalConnection, signal: InternalSignal): (...unknown)
-	const args = {coroutine.yield()}
+const function safeAwaitSignal(connection: InternalConnection, signal: InternalSignal): ...unknown
+	const args = { coroutine.yield() }
 	unlinkConnectionNow(connection, signal) -- Attempt unlink after resuming to account for external resumption
 	return table.unpack(args)
 end
@@ -634,35 +657,41 @@ end
 const function resumeAwaiting(thread: thread, ...: unknown): ()
 	-- Check that the thread is resumable to avoid nuisance errors.
 	if isThreadResumable(thread) then
-		resumeThread(thread, ...)
+		resumeAwaitingThread(thread, ...)
 	end
 end
 
-function Signal.Wait(self: InternalSignal): (...unknown)
+function Signal.Wait(self: InternalSignal): ...unknown
 	const thisThread = coroutine.running()
-	return safeAwaitSignal(signalOnce(self, function(...: unknown): ()
-		resumeAwaiting(thisThread, ...)
-	end), self)
+	return safeAwaitSignal(
+		signalOnce(self, function(...: unknown): ()
+			resumeAwaiting(thisThread, ...)
+		end),
+		self
+	)
 end
 
-function Signal.WaitNow(self: InternalSignal): (...unknown)
+function Signal.WaitNow(self: InternalSignal): ...unknown
 	const thisThread = coroutine.running()
-	return safeAwaitSignal(signalOnceNow(self, function(...: unknown): ()
-		resumeAwaiting(thisThread, ...)
-	end), self)
+	return safeAwaitSignal(
+		signalOnceNow(self, function(...: unknown): ()
+			resumeAwaiting(thisThread, ...)
+		end),
+		self
+	)
 end
 
 --[[
 	Calls all currently connected functions and processes first-level mutations.
 ]]
-const function processDispatch(signal: InternalSignal, mutationList: {{Types.SignalMutation}}, ...: unknown): ()
+const function processDispatch(signal: InternalSignal, mutationList: { { Types.SignalMutation } }, ...: unknown): ()
 	const head = signal._head
 	if not head then return end
 
 	-- Dispatcher with minimized thread resumption, multiple listeners are dispatched within a thread until one yields.
 	-- Some alternatives for shared state were considered such as a function with upvalues, however they ended up being
 	-- less performant than this table solution.
-	const state = {head}
+	const state = { head }
 	while state[1] do
 		resumeThread(getDispatchThread(), state, signal, ...)
 	end
@@ -698,7 +727,7 @@ end
 function Signal.Fire(self: InternalSignal, ...: unknown): ()
 	const mutations = self._mutations
 	if self._firing then
-		enqueueMutationLevel(mutations, {f = nil, ...})
+		enqueueMutationLevel(mutations, { f = nil, ... })
 	else
 		self._firing = true
 		processDispatch(self, mutations, ...)
@@ -727,14 +756,14 @@ table.freeze(Signal)
 -- Interface --
 const NamedSignal = {}
 
-type function unknownFallback(ty: type, fallback: type): (type)
+type function unknownFallback(ty: type, fallback: type): type
 	return if ty.tag == "unknown" then fallback else ty
 end
 
 --[[
 	Returns a new <code>Signal</code>.
 ]]
-function NamedSignal.new<Signature>(): (Signal<unknownFallback<Signature, Types.DefaultSignature>>)
+function NamedSignal.new<Signature>(): Signal<unknownFallback<Signature, Types.DefaultSignature>>
 	return setmetatable({
 		_mutations = {},
 	}, Signal) :: any
@@ -743,7 +772,7 @@ end
 --[[
 	Returns a new <code>Signal</code> that fires when the given <code>RBXScriptSignal</code> fires.
 ]]
-function NamedSignal.wrap<OtherSignal>(otherSignal: OtherSignal & RBXScriptSignal): (WrapSignal<OtherSignal>)
+function NamedSignal.wrap<OtherSignal>(otherSignal: OtherSignal & RBXScriptSignal): WrapSignal<OtherSignal>
 	const signal: InternalSignal = setmetatable({
 		_mutations = {},
 	}, Signal) :: any

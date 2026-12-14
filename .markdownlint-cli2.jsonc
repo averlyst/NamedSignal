@@ -1,12 +1,29 @@
 {
 	"ignores": [
-		"LICENSE"
+		"**/LICENSE",
+		"**/LICENSE.*",
+		"**/LICENSE-*",
+
+		"**/node_modules/**"
 	],
 	
 	"config": {
 		"default": true,
 		
-		"MD010": false, // no hard tabs
-		"MD033": false // no inline html
+		// nuisance rules
+		"MD010": { "code_blocks": false }, // no-hard-tabs: flag tabs in prose, but allow them inside code blocks
+		"MD013": false, // line-length: max line length (default 80); breaks prose, tables, long URLs
+		"MD033": false, // no-inline-html: disallows raw HTML (<br>, <details>, <img width=…>, etc.)
+		"MD041": false, // first-line-heading: file must start with a top-level heading
+		"MD026": false, // no-trailing-punctuation: no punctuation (.,;:!?) at the end of headings
+		"MD040": false, // fenced-code-language: fenced code blocks must specify a language
+		"MD045": false, // no-alt-text: images must have alt text
+
+		// relaxed rules
+		"MD024": { "siblings_only": true }, // no-duplicate-heading: only flag duplicates under the same parent (allows repeated "Usage", "Examples", etc.)
+		"MD025": { "front_matter_title": "" }, // single-h1: one H1 per file, but don't count a front-matter `title:` as an H1
+		"MD029": { "style": "one_or_ordered" }, // ol-prefix: allow "1. 1. 1." or "1. 2. 3." numbering
+		"MD007": { "indent": 2 }, // ul-indent: nested unordered lists indented by 2 spaces
+		"MD046": { "style": "consistent" } // code-block-style: fenced or indented is fine, just be consistent per file
 	}
 }

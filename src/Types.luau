@@ -15,48 +15,52 @@ export type DefaultSignature = (...any) -> ()
 -- Type Functions --
 --[[
 	Makes all read-only or write-only properties to be both writable and readable.
+
+	LUAU FIXME: A top-level type function rather than a local of `internal`: Luau 0.750 types a nested local function
+	that calls itself as `...never` (luau-lang/luau#3194).
 ]]
-type function internal(ty: type): (type)
-	const cache: {[type]: type?} = {}
-	const function processType(node: type): (type)
-		local result = cache[node]
-		if result then return result end
+type function processInternal(node: type, cache: { [type]: type? }): type
+	local result = cache[node]
+	if result then return result end
 
-		const nodeTag = node.tag
-		if nodeTag == "table" then
-			for keyType, rwType in node:properties() do
-				node:setproperty(keyType, processType((rwType.read or rwType.write) :: type))
-			end
-
-			result = node
-		elseif nodeTag == "union" or nodeTag == "intersection" then
-			const components = node:components()
-			for i, component in components do
-				components[i] = processType(component)
-			end
-
-			result = if nodeTag == "union"
-				then types.unionof(table.unpack(components))
-				else types.intersectionof(table.unpack(components))
-		else
-			result = node
+	const nodeTag = node.tag
+	if nodeTag == "table" then
+		for keyType, rwType in node:properties() do
+			node:setproperty(keyType, processInternal((rwType.read or rwType.write) :: type, cache))
 		end
 
-		cache[node] = result
+		result = node
+	elseif nodeTag == "union" or nodeTag == "intersection" then
+		const components = node:components()
+		for i, component in components do
+			components[i] = processInternal(component, cache)
+		end
 
-		return result :: type
+		result = if nodeTag == "union"
+			then types.unionof(table.unpack(components))
+			else types.intersectionof(table.unpack(components))
+	else
+		result = node
 	end
 
-	return processType(ty)
+	cache[node] = result
+
+	return result :: type
+end
+
+type function internal(ty: type): type
+	return processInternal(ty, {})
 end
 
 --[[
 	Extracts the connection signature from a given RBXScriptSignal if available.
 ]]
-type function fnSignatureFromSignal(connectSignature: type): (type)
+type function fnSignatureFromSignal(connectSignature: type): type
 	const connectSignatureTag = connectSignature.tag
 	if connectSignatureTag ~= "function" then
-		print(`WrapSignal<Signal> expects property 'Connect' to be a function, but got '{connectSignatureTag}' type instead.`)
+		print(
+			`WrapSignal<Signal> expects property 'Connect' to be a function, but got '{connectSignatureTag}' type instead.`
+		)
 		return DefaultSignature
 	end
 
@@ -74,7 +78,9 @@ type function fnSignatureFromSignal(connectSignature: type): (type)
 
 	const callbackTag = callback.tag
 	if callbackTag ~= "function" then
-		print(`WrapSignal<Signal> expects the callback in the 'Connect' function to be a \`function\`, got {callbackTag} instead.`)
+		print(
+			`WrapSignal<Signal> expects the callback in the 'Connect' function to be a \`function\`, got {callbackTag} instead.`
+		)
 		return DefaultSignature
 	end
 
@@ -83,7 +89,7 @@ end
 
 type SignatureFromSignal<Signal> = fnSignatureFromSignal<index<Signal, "Connect">>
 
-type function SignalFireSignature(signature: type): (type)
+type function SignalFireSignature(signature: type): type
 	const signatureTag = signature.tag
 	if signatureTag ~= "function" then
 		print(`Signal<Signature> expects a 'function' type for \`Signature\`, got '{signatureTag}' type instead.`)
@@ -95,13 +101,13 @@ type function SignalFireSignature(signature: type): (type)
 	if head then
 		table.insert(head, 1, types.any)
 	else
-		params.head = {types.any}
+		params.head = { types.any }
 	end
-	
+
 	return types.newfunction(params)
 end
 
-type function SignalWaitSignature(signature: type): (type)
+type function SignalWaitSignature(signature: type): type
 	const signatureTag = signature.tag
 	if signatureTag ~= "function" then
 		print(`Signal<Signature> expects a 'function' type for \`Signature\`, got '{signatureTag}' type instead.`)
@@ -109,12 +115,14 @@ type function SignalWaitSignature(signature: type): (type)
 	end
 
 	return types.newfunction(
-		{head = {types.any}}, -- parameters
+		{ head = { types.any } }, -- parameters
 		signature:parameters() -- returns
 	)
 end
 
 -- Connection Types --
+-- StyLua mangles the documented typeof(function) members
+-- stylua: ignore
 type BaseConnection<Signal, Signature> = {
 	--- The <code>Signal</code> that this connection is from.
 	read Signal: Signal,
@@ -175,6 +183,8 @@ export type InternalConnection = internal<GenericConnection> & {
 
 -- Signal Types --
 -- Base signal type without Fire/Wait signatures
+-- StyLua mangles the documented typeof(function) members
+-- stylua: ignore
 type BaseSignal<Signal, Connection, Signature> = {
 	read CancelAllMutations: typeof(
 		--[[
@@ -263,6 +273,8 @@ export type Signal<Signature = DefaultSignature> = BaseSignal<Signal<Signature>,
 	read WaitNow: SignalWaitSignature<Signature>,
 }
 
+-- StyLua mangles the documented typeof(function) members
+-- stylua: ignore
 export type GenericSignal<Params... = ...any> = BaseSignal<
 	GenericSignal<Params...>,
 	GenericConnection<Params...>,
@@ -296,23 +308,27 @@ export type GenericSignal<Params... = ...any> = BaseSignal<
 
 -- We could definitely optimize mutations down the line if necessary. Simplicity and readability was the main focus at
 -- the time of writing this.
-export type SignalMutation = {
-	-- Connect/Disconnect
-	f: ((InternalConnection, InternalSignal) -> ()),
-	c: InternalConnection
-} | {
-	-- Connection Destroy
-	f: (InternalConnection) -> (),
-	c: InternalConnection
-} | {
-	-- Signal DisconnectAll/Destroy
-	f: (InternalSignal) -> (),
-	c: nil
-} | {
-	-- Re-entrant fire
-	f: nil,
-	[number]: unknown
-}
+export type SignalMutation =
+	{
+		-- Connect/Disconnect
+		f: (InternalConnection, InternalSignal) -> (),
+		c: InternalConnection,
+	}
+	| {
+		-- Connection Destroy
+		f: (InternalConnection) -> (),
+		c: InternalConnection,
+	}
+	| {
+		-- Signal DisconnectAll/Destroy
+		f: (InternalSignal) -> (),
+		c: nil,
+	}
+	| {
+		-- Re-entrant fire
+		f: nil,
+		[number]: unknown,
+	}
 
 -- We don't need to use internal UDTF here as there is no read-only public API that we write to.
 export type InternalSignal = GenericSignal & {
@@ -321,7 +337,7 @@ export type InternalSignal = GenericSignal & {
 	_firing: true?,
 	_mutations: {
 		-- [mutation depth]: {...}
-		[number]: {SignalMutation}
+		[number]: { SignalMutation },
 	},
 	_wrapConnection: RBXScriptConnection?,
 
