@@ -24,6 +24,11 @@ sourcemap.json
 # Package manifests, generated from default.pkg.luau by pkgtool
 /wally.toml
 /pesde.toml
+/ember.toml
+
+# Ember
+ember.lock
+.ember/
 
 # Wally
 Packages

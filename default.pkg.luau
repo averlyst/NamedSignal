@@ -1,5 +1,6 @@
 --[[
-	The package manifest for every package manager. pkgtool generates `wally.toml` and `pesde.toml` from it.
+	The package manifest for every package manager. pkgtool generates `wally.toml`, `pesde.toml` and `ember.toml`
+	from it.
 
 	* Publish: `pkgtool publish` (rehearse with `--dry-run`). Releases do this from CI, see `.lute/release.luau`.
 	* Install dev dependencies: `pkgtool install` (uses `devManager`).
@@ -36,6 +37,19 @@ return defineConfig({
 			"default.project.json",
 			"LICENSE",
 			"README.md",
+		},
+	},
+
+	ember = {
+		homepage = "https://docs.averlyst.dev/NamedSignal/",
+		target = {
+			environment = "roblox",
+			main = "src/init.luau",
+			includes = {
+				"README.md",
+				"LICENSE",
+				"src/**",
+			},
 		},
 	},
 

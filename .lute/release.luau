@@ -1,7 +1,7 @@
 --[[
-	Prepares a release: sets the version in `default.pkg.luau`, moves the `[Unreleased]` changelog entries under the
+	Prepares a release: sets the version in `default.pkg.luau` and `src/init.luau`'s header comment, moves the `[Unreleased]` changelog entries under the
 	new version, commits, and tags the commit. Pushing the tag starts `.github/workflows/release.yml`, which builds
-	`Signal.rbxm`, creates the GitHub release and publishes to Wally and pesde.
+	`Signal.rbxm`, creates the GitHub release and publishes to Wally, pesde and Ember.
 
 	Usage, from the repository root:
 		lute run release <version> [--dry-run] [--push]
@@ -15,16 +15,17 @@
 	   newer than the manifest's, and the tag doesn't exist locally or on `origin`.
 	2. Checks the package: `stylua --check`, `rojo build`, `pkgtool install` (pesde needs its lockfile to publish)
 	   and `pkgtool publish --dry-run`, which validates the manifest and rehearses each manager's publish.
-	3. Sets the manifest's version with `pkgtool version set`.
+	3. Sets the manifest's version with `pkgtool version set`, and the `v<version>` line in `src/init.luau`'s header
+	   comment.
 	4. In `CHANGELOG.md`, adds a `## [<version>] - <today>` heading under `## [Unreleased]` (so the entries move to
 	   the new version and `[Unreleased]` is left empty), points the `[unreleased]` link at `v<version>...HEAD` and
 	   adds a link for the new version.
-	5. Commits both files as `chore(release): v<version>` and creates an annotated tag `v<version>`.
+	5. Commits the three files as `chore(release): v<version>` and creates an annotated tag `v<version>`.
 
 	Releases are cut on `main`, so merge `main` back into `dev` afterwards to pick up the release commit.
 
-	If a step fails after the files are written, nothing is committed; `git checkout -- CHANGELOG.md default.pkg.luau`
-	undoes the edits.
+	If a step fails after the files are written, nothing is committed; `git checkout -- CHANGELOG.md default.pkg.luau
+	src/init.luau` undoes the edits.
 ]]
 
 const fs = require("@std/fs")
@@ -35,6 +36,7 @@ const manifest = require("../default.pkg")
 -- Constants --
 const MANIFEST_FILE = "default.pkg.luau"
 const CHANGELOG_FILE = "CHANGELOG.md"
+const SOURCE_FILE = "src/init.luau"
 const PROJECT_FILE = "default.project.json"
 const BUILD_FILE = "Signal.rbxm"
 const BRANCH = "main"
@@ -219,6 +221,26 @@ const function releaseChangelog(source: string, version: string, date: string): 
 	return table.concat(kept, "\n") .. "\n", versionLink
 end
 
+--- Replaces the `v<version>` line in the source's top header comment, returning nil when it has none
+const function setSourceVersion(source: string, version: string): string?
+	const headerEnd = string.find(source, "]]", 1, true)
+	if not string.find(source, "^%-%-%[%[") or not headerEnd then
+		return nil
+	end
+
+	const header, count = string.gsub(
+		string.sub(source, 1, headerEnd - 1),
+		"\n([ \t]*)v%d+%.%d+%.%d+[%w%.%-%+]*\n",
+		`\n%1v{version}\n`,
+		1
+	)
+	if count == 0 then
+		return nil
+	end
+
+	return header .. string.sub(source, headerEnd)
+end
+
 -- Main --
 const args = { select(2, ...) }
 local version: string? = nil
@@ -298,8 +320,13 @@ run({ "pkgtool", "publish", "--dry-run" })
 -- 3-4. Edits
 const date = os.date("%Y-%m-%d")
 const newChangelog, versionLink = releaseChangelog(fs.readFileToString(CHANGELOG_FILE), newVersion, date)
+const newSource = setSourceVersion(fs.readFileToString(SOURCE_FILE), newVersion)
+if not newSource then
+	fail(`no 'v<version>' line in {SOURCE_FILE}'s header comment`)
+end
 
 print(`{MANIFEST_FILE}: version {currentVersion} -> {newVersion}`)
+print(`{SOURCE_FILE}: header version -> v{newVersion}`)
 print(`{CHANGELOG_FILE}: [Unreleased] -> [{newVersion}] - {date}`)
 if versionLink then
 	print(`{CHANGELOG_FILE}: added link {versionLink}`)
@@ -315,9 +342,10 @@ end
 
 run({ "pkgtool", "version", "set", newVersion })
 fs.writeStringToFile(CHANGELOG_FILE, newChangelog)
+fs.writeStringToFile(SOURCE_FILE, newSource :: string)
 
 -- 5. Commit and tag
-run({ "git", "add", MANIFEST_FILE, CHANGELOG_FILE })
+run({ "git", "add", MANIFEST_FILE, CHANGELOG_FILE, SOURCE_FILE })
 run({ "git", "commit", "--quiet", "-m", `chore(release): {tag}` })
 run({ "git", "tag", "--annotate", tag, "-m", tag })
 print(`committed and tagged {tag}`)

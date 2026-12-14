@@ -5,7 +5,9 @@
 #    starts with `## [<version>]` (e.g. `## [2.3.5] - 2026-12-14`).
 # 2. github-release: builds Signal.rbxm with Rojo and creates the GitHub release, with the changelog section as its
 #    notes. Versions with a pre-release part (`v3.0.0-rc.1`) are published as pre-releases.
-# 3. publish: publishes to Wally and pesde with pkgtool. Needs the repository secrets WALLY_TOKEN and PESDE_TOKEN.
+# 3. publish: publishes to Wally, pesde and Ember with pkgtool. Needs the repository secrets WALLY_TOKEN, PESDE_TOKEN
+#    and EMBER_TOKEN. embr can't be installed through Rokit, so it is downloaded from its GitHub release
+#    (https://emberpm.dev/docs/installation); bump EMBR_VERSION to update it.
 
 name: Release
 
@@ -96,17 +98,31 @@ jobs:
         with:
           cache: true
 
+      - name: Install embr
+        env:
+          EMBR_VERSION: v1.1.0
+        run: |
+          mkdir -p "$RUNNER_TEMP/embr" && cd "$RUNNER_TEMP/embr"
+          base="https://github.com/ember-luau/ember/releases/download/$EMBR_VERSION"
+          curl -fsSL -O "$base/embr-linux-x86_64" -O "$base/SHA256SUMS"
+          sha256sum --check --ignore-missing SHA256SUMS
+          chmod +x embr-linux-x86_64
+          ./embr-linux-x86_64 self install
+          echo "$HOME/.ember/bin" >> "$GITHUB_PATH"
+
       # pesde refuses to publish without an up-to-date lockfile
       - name: Install dependencies
         run: pkgtool install
 
-      - name: Publish to Wally and pesde
+      - name: Publish to Wally, pesde and Ember
         env:
           WALLY_TOKEN: ${{ secrets.WALLY_TOKEN }}
           PESDE_TOKEN: ${{ secrets.PESDE_TOKEN }}
+          # embr reads EMBER_TOKEN itself, so it needs no login step
+          EMBER_TOKEN: ${{ secrets.EMBER_TOKEN }}
         run: |
-          if [ -z "$WALLY_TOKEN" ] || [ -z "$PESDE_TOKEN" ]; then
-            echo "::error::Set the WALLY_TOKEN and PESDE_TOKEN repository secrets to publish"
+          if [ -z "$WALLY_TOKEN" ] || [ -z "$PESDE_TOKEN" ] || [ -z "$EMBER_TOKEN" ]; then
+            echo "::error::Set the WALLY_TOKEN, PESDE_TOKEN and EMBER_TOKEN repository secrets to publish"
             exit 1
           fi
           # Without --api, `wally login` reads ./wally.toml, which pkgtool only writes while it publishes. The URL must
