@@ -1,6 +1,6 @@
 # Installation
 
-NamedSignal is available through multiple channels, such as wally and pesde, and standalone builds on GitHub.
+NamedSignal is available through multiple channels, such as pesde, Ember and Wally, and standalone builds on GitHub.
 
 ::::: tabs
 
@@ -18,6 +18,23 @@ Run the following commands in your Terminal:
 ```bash
 pesde add averlyst/namedsignal
 pesde install
+```
+
+== Ember
+
+[Ember](https://emberpm.dev) is a package manager for Luau that also keeps types out of the box.
+
+Run the following commands in your Terminal:
+
+```bash
+embr add averlyst/namedsignal
+embr install
+```
+
+Then require it through the `@packages` alias that `embr install` adds to your `.luaurc`:
+
+```luau
+local Signal = require("@packages/namedsignal")
 ```
 
 == Wally

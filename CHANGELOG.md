@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.3.6] - 2026-12-14
 
+### Added
+
+- NamedSignal is now published to [Ember](https://emberpm.dev/package/averlyst/namedsignal), and the README and
+  installation docs cover installing it with `embr`.
+
 ### Fixed
 
 - Update outdated version number in src/init.luau header comment and keep in sync with CI.

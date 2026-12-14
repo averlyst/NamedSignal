@@ -13,6 +13,8 @@
 [![Pesde Badge](https://img.shields.io/badge/pesde-package-FF7030?style=flat)][Pesde Link]
 &nbsp;
 [![Wally Badge](https://img.shields.io/badge/wally-package-FF7030?style=flat)][Wally Link]
+&nbsp;
+[![Ember Badge](https://img.shields.io/badge/ember-package-F23C1B?style=flat)][Ember Link]
 <br>
 [![DevForum Badge](https://img.shields.io/badge/DevForum-lightblue?style=social&logo=robloxstudio)][DevForum Link]
 &nbsp;
@@ -47,5 +49,6 @@ Learn more at [Documentation | NamedSignal][Documentation Link].
 [Latest Release Link]: https://github.com/averlyst/NamedSignal/releases/latest/
 [Pesde Link]: https://pesde.dev/packages/averlyst/namedsignal
 [Wally Link]: https://wally.run/package/nowoshire/namedsignal
+[Ember Link]: https://emberpm.dev/package/averlyst/namedsignal
 [DevForum Link]: https://devforum.roblox.com/t/4341837
 [GitHub Link]: https://github.com/averlyst/NamedSignal
