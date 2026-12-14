@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.6] - 2026-12-14
+
 ### Fixed
 
 - Update outdated version number in src/init.luau header comment and keep in sync with CI.
@@ -301,7 +303,8 @@ Bumped version to major 1 in accordance with Semantic Versioning 2.0,0, indicati
 
 Initial release of NamedSignal
 
-[unreleased]: https://github.com/averlyst/NamedSignal/compare/v2.3.5...HEAD
+[unreleased]: https://github.com/averlyst/NamedSignal/compare/v2.3.6...HEAD
+[2.3.6]: https://github.com/averlyst/NamedSignal/compare/v2.3.5...v2.3.6
 [2.3.5]: https://github.com/averlyst/NamedSignal/compare/v2.3.4...v2.3.5
 [2.3.4]: https://github.com/averlyst/NamedSignal/compare/v2.3.3...v2.3.4
 [2.3.3]: https://github.com/averlyst/NamedSignal/compare/v2.3.2...v2.3.3
