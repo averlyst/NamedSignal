@@ -14,7 +14,7 @@ end :: any
 
 return defineConfig({
 	name = "averlyst/namedsignal",
-	version = "2.3.4",
+	version = "2.3.5",
 	license = "MIT",
 	description = "A signal implementation with a nice balance of ergonomics, performance, and features.",
 	authors = { "averlyst" },
