@@ -21,6 +21,10 @@ sourcemap.json
 
 /node_modules
 
+# Package manifests, generated from default.pkg.luau by pkgtool
+/wally.toml
+/pesde.toml
+
 # Wally
 Packages
 wally.lock
