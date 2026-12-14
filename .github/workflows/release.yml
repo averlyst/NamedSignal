@@ -110,6 +110,13 @@ jobs:
           ./embr-linux-x86_64 self install
           echo "$HOME/.ember/bin" >> "$GITHUB_PATH"
 
+      # pesde resolves `engines` through the GitHub API, which rate-limits the runners' shared IPs (403) without a
+      # token. pesde sends the token stored for https://github.com as the raw Authorization header
+      - name: Authenticate pesde with GitHub
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pesde auth login --index https://github.com --token "Bearer $GITHUB_TOKEN"
+
       # pesde refuses to publish without an up-to-date lockfile
       - name: Install dependencies
         run: pkgtool install
