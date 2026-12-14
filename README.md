@@ -14,7 +14,7 @@
 &nbsp;
 [![Wally Badge](https://img.shields.io/badge/wally-package-FF7030?style=flat)][Wally Link]
 &nbsp;
-[![Ember Badge](https://img.shields.io/badge/ember-package-F23C1B?style=flat)][Ember Link]
+[![Ember Badge](https://img.shields.io/badge/ember-package-FF7030?style=flat)][Ember Link]
 <br>
 [![DevForum Badge](https://img.shields.io/badge/DevForum-lightblue?style=social&logo=robloxstudio)][DevForum Link]
 &nbsp;
