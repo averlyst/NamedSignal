@@ -109,6 +109,8 @@ jobs:
             echo "::error::Set the WALLY_TOKEN and PESDE_TOKEN repository secrets to publish"
             exit 1
           fi
-          wally login --token "$WALLY_TOKEN"
+          # Without --api, `wally login` reads ./wally.toml, which pkgtool only writes while it publishes. The URL must
+          # match the registry's `api` exactly (trailing slash included)
+          wally login --api https://api.wally.run/ --token "$WALLY_TOKEN"
           pesde auth login --token "$PESDE_TOKEN"
           pkgtool publish
