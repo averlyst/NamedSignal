@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Update outdated version number in src/init.luau header comment and keep in sync with CI.
+
 ## [2.3.5] - 2026-12-14
 
 ### Fixed
