@@ -2,7 +2,7 @@
   "languageMode": "strict",
   "aliases": {
     "lute": "~/.lute/typedefs/1.0.0/lute",
-    "std": "~/.lute/typedefs/1.0.0/std",
-    "pkgtool": "~/.pkgtool/typedefs/0.4.2"
+    "pkgtool": "~/.pkgtool/typedefs/0.4.3",
+    "std": "~/.lute/typedefs/1.0.0/std"
   }
 }
