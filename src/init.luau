@@ -93,29 +93,12 @@ end
 
 -- Thread Logic --
 
---[[
-	Creates a thread and resumes it immediately with itself as the only argument, then returns it.
-]]
-const function spawnThreadWithSelf<T..., U...>(func: (T...) -> U...): thread
-	const thread = coroutine.create(func)
-	coroutine.resume(thread, thread)
-	return thread
-end
-
 const function isThreadResumable(co: thread): boolean
 	return coroutine.status(co) == "suspended"
 end
 
 local threadL1: thread?
 const threadL2: { thread? } = {}
-
-const function cacheThread(co: thread): ()
-	if not threadL1 then
-		threadL1 = co
-	else
-		table.insert(threadL2, co)
-	end
-end
 
 --[[
 	Runs a single listener cycle on the current thread.
@@ -139,6 +122,31 @@ const function runListenerCycle(state: { InternalConnection }, signal: InternalS
 	end
 end
 
+const function cacheThread(co: thread): ()
+	if not threadL1 then
+		threadL1 = co
+	else
+		table.insert(threadL2, co)
+	end
+end
+
+--[[
+	Removes a thread from the cache if present.
+]]
+const function uncacheThread(co: thread): ()
+	if threadL1 == co then
+		threadL1 = nil
+		return
+	end
+
+	const index = table.find(threadL2, co)
+	if index then -- Swap-remove, the pool is unordered
+		const last = #threadL2
+		threadL2[index] = threadL2[last]
+		threadL2[last] = nil
+	end
+end
+
 --[[
 	Indefinitely looping function body of dispatcher coroutines.
 ]]
@@ -147,6 +155,25 @@ const function dispatcherBody(co: thread): ()
 		runListenerCycle(coroutine.yield())
 		cacheThread(co)
 	end
+end
+
+--[[
+	Creates and resumes a coroutine of `dispatcherBody`, and returns it.
+]]
+const function spawnDispatchThread(): thread
+	-- Create the thread and resume it immediately with itself as the only argument
+	const thread = coroutine.create(dispatcherBody)
+	coroutine.resume(thread, thread)
+
+	-- Eagerly remove the thread from the cache if it gets closed externally, so it can't be picked as a dead thread.
+	-- Dispatchers never return, and one that errors was running a listener, which means it can't be cached.
+	coroutine.finally(thread, function(status: string): ()
+		if status == "cancelled" then
+			uncacheThread(thread)
+		end
+	end)
+
+	return thread
 end
 
 --[[
@@ -166,13 +193,12 @@ const function getDispatchThread(): thread
 		end
 	end
 
-	if not thread then
-		return spawnThreadWithSelf(dispatcherBody)
-	end
-
-	-- Threads can be closed externally! Check before reuse.
-	if not isThreadResumable(thread) then
-		return spawnThreadWithSelf(dispatcherBody)
+	-- NOTE:
+	-- Threads can be closed externally, even with coroutine.finally we should still check if we can resume it, as the
+	-- consumer can register a callback that runs before ours.
+	if not thread or not isThreadResumable(thread) then
+		-- Wrap return in parentheses to make it clear to the compiler that it's a single value.
+		return (spawnDispatchThread())
 	end
 
 	return thread
@@ -649,6 +675,11 @@ Signal.OnceNow = signalOnceNow
 	Yields the running thread, then unlinks the given connection from the signal, and returns any arguments returned from <code>coroutine.yield</code>.
 ]]
 const function safeAwaitSignal(connection: InternalConnection, signal: InternalSignal): ...unknown
+	-- NOTE:
+	-- If the waiting thread is closed, its connection stays linked until the next fire, which unlinks it and skips the
+	-- dead thread. coroutine.finally can't clean this up eagerly, as it would register on the caller's thread: callbacks
+	-- can't be removed (they'd pile up on threads calling Wait multiple times), and a coroutine.wrap'ped thread with one
+	-- errors when it finishes.
 	const args = { coroutine.yield() }
 	unlinkConnectionNow(connection, signal) -- Attempt unlink after resuming to account for external resumption
 	return table.unpack(args)
