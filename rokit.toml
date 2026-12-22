@@ -5,7 +5,7 @@
 
 [tools]
 wally = "UpliftGames/wally@0.3.2"
-rojo = "rojo-rbx/rojo@7.7.1"
+rojo = "rojo-rbx/rojo@7.8.1"
 luau-lsp = "JohnnyMorganz/luau-lsp@1.71.0"
 StyLua = "JohnnyMorganz/StyLua@2.6.0"
 lute = "luau-lang/lute@1.0.0"
