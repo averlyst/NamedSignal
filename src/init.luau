@@ -236,10 +236,8 @@ const function spawnDispatcher(): Dispatcher
 
 	-- Eagerly remove the dispatcher from the cache if its thread gets closed externally, so it can't be picked while dead.
 	-- Dispatchers never return, and one that errors was running a listener, which means it can't be cached.
-	coroutine.finally(thread, function(status: string): ()
-		if status == "cancelled" then
-			uncacheDispatcher(dispatcher)
-		end
+	coroutine.finally(thread, function(_status: string): ()
+		uncacheDispatcher(dispatcher)
 	end)
 
 	return dispatcher
