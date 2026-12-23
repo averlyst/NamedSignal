@@ -169,24 +169,6 @@ const function preservePosition(connection: InternalConnection): ()
 	end
 end
 
---[[
-	Runs a single listener cycle on the current thread.
-]]
-const function runListenerCycle(dispatcher: Dispatcher, signal: InternalSignal, ...: unknown): ()
-	local connection = dispatcher.connection
-	while connection do
-		connection.Callback(...)
-
-		-- Read it back, as it's a stand-in if the connection was moved (see preservePosition).
-		-- False if the listener yielded, and the firing thread has already taken over the remaining connections.
-		connection = dispatcher.connection
-		if not connection then return end
-
-		connection = getNextConnection(connection :: InternalConnection, signal) or false
-		dispatcher.connection = connection :: InternalConnection | false
-	end
-end
-
 const function cacheDispatcher(dispatcher: Dispatcher): ()
 	if not dispatcherL1 then
 		dispatcherL1 = dispatcher
@@ -215,12 +197,35 @@ const function uncacheDispatcher(dispatcher: Dispatcher): ()
 end
 
 --[[
+	Runs a single listener cycle on the current thread, then caches its dispatcher.
+]]
+const function runListenerCycle(dispatcher: Dispatcher, signal: InternalSignal, ...: unknown): ()
+	local connection = dispatcher.connection
+	-- Only a fire sets the connection. Without one, something else resumed the thread while it was idle, such as an engine
+	-- method finishing after the listener that called it. Ignore it, as the dispatcher would be cached twice.
+	if not connection then return end
+
+	while connection do
+		connection.Callback(...)
+
+		-- Read it back, as it's a stand-in if the connection was moved (see preservePosition).
+		-- False if the listener yielded, and the firing thread has already taken over the remaining connections.
+		connection = dispatcher.connection
+		if not connection then break end
+
+		connection = getNextConnection(connection :: InternalConnection, signal) or false
+		dispatcher.connection = connection :: InternalConnection | false
+	end
+
+	cacheDispatcher(dispatcher)
+end
+
+--[[
 	Indefinitely looping function body of dispatcher coroutines.
 ]]
 const function dispatcherBody(dispatcher: Dispatcher): ()
 	while true do
 		runListenerCycle(dispatcher, coroutine.yield())
-		cacheDispatcher(dispatcher)
 	end
 end
 
@@ -234,8 +239,8 @@ const function spawnDispatcher(): Dispatcher
 	-- Resume it immediately with its dispatcher as the only argument
 	coroutine.resume(thread, dispatcher)
 
-	-- Eagerly remove the dispatcher from the cache if its thread gets closed externally, so it can't be picked while dead.
-	-- Dispatchers never return, and one that errors was running a listener, which means it can't be cached.
+	-- Eagerly remove the dispatcher from the cache if its thread dies while idle, so it can't be picked while dead. It can
+	-- be closed externally, or get an error from an engine method that fails after the listener that called it finished.
 	coroutine.finally(thread, function(_status: string): ()
 		uncacheDispatcher(dispatcher)
 	end)
