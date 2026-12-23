@@ -200,10 +200,6 @@ Controls the quality of error information provided in the output in exchange for
 
 This only affects listener dispatch. Threads resumed by `Wait`/`WaitNow` always use `task.spawn` when available.
 
-> [!CAUTION] Here be dragons!
-> Forcing "Warn" or "None" may lead to unexpected C-side issues in rare cases.
-> It's strongly recommended that you do not change this unless you really need the extra performance and are aware of the risks.
-
 ```luau
 const ERROR_INFO_MODE: "Auto" | "Full" | "Warn" | "None" = "Auto"
 ```
