@@ -42,21 +42,6 @@ const Types = require("@self/Types")
 
 -- Deferred Mutation Helpers --
 
-const function popPreservedTailNext(signal: InternalSignal): InternalConnection?
-	const pTail = signal._pTail
-	if not pTail then return nil end
-
-	signal._pTail = nil
-	return pTail and pTail._next
-end
-
-const function removePreservedTailNext(signal: InternalSignal): ()
-	const existingPTail = signal._pTail
-	if existingPTail then
-		existingPTail._next = nil
-	end
-end
-
 --[[
 	Queues a mutation at the last mutation level, or creates a new one if one does not exist.
 ]]
@@ -93,111 +78,196 @@ const function isThreadResumable(co: thread): boolean
 	return coroutine.status(co) == "suspended"
 end
 
-local threadL1: thread?
-const threadL2: { thread? } = {}
+--[[
+	A dispatcher thread and the connection it's currently calling, kept together for the lifetime of the thread so that
+	firing doesn't need to allocate shared state.
+
+	`connection` is false when the thread is idle, or when a listener yielded and the firing thread took over the rest of
+	the dispatch.
+
+	`outer` is the dispatcher that was running when this one started, see `activeDispatcher`.
+
+	Both are false rather than nil when unset, because writing to a nil field is slower.
+]]
+type Dispatcher = {
+	connection: InternalConnection | false,
+	outer: Dispatcher | false,
+	thread: thread,
+}
+
+-- The innermost dispatcher that is calling a listener right now, across all signals
+local activeDispatcher: Dispatcher | false = false
+
+local dispatcherL1: Dispatcher?
+const dispatcherL2: { Dispatcher? } = {}
+local dispatcherL2N = 0
+
+--[[
+	Finds the connection to call after one that is no longer in the list.
+
+	The list is always sorted by `_order`, as connections are only ever linked at the end, and a disconnected connection
+	keeps its last `_order`. That makes this independent of what listeners did to the list. `_next` is just a shortcut to
+	a nearby place to start from.
+]]
+const function findNextConnection(connection: InternalConnection, signal: InternalSignal): InternalConnection?
+	const order = connection._order
+
+	-- The pointers of disconnected connections are no longer updated, but they always lead to later connections
+	local nxt = connection._next
+	while nxt and not nxt.Connected do
+		nxt = nxt._next
+	end
+
+	nxt = nxt or signal._tail
+	if not nxt or nxt._order <= order then return nil end
+
+	-- Go back to the earliest connection that is still after the given one
+	local prv = nxt._prev
+	while prv and prv._order > order do
+		nxt = prv
+		prv = prv._prev
+	end
+
+	-- A listener that moved its own connection isn't called again right after itself, as it would never end
+	if nxt == connection._movedTo then
+		nxt = nxt._next
+	end
+
+	return nxt :: InternalConnection?
+end
+
+--[[
+	Returns the connection to call after the given one, which must have already been called.
+
+	Reading `_next` only after the call means that connections changed by the listener are always accounted for.
+]]
+const function getNextConnection(connection: InternalConnection, signal: InternalSignal): InternalConnection?
+	-- NOTE: This is inlined into the dispatch loop, where returning early instead would cost an extra jump per listener.
+	local nxt = connection._next
+	if not connection.Connected then
+		nxt = findNextConnection(connection :: InternalConnection, signal)
+	end
+
+	return nxt :: InternalConnection?
+end
+
+--[[
+	Leaves a stand-in at the position of a disconnected connection for every dispatch that is currently calling it.
+	Has to be called before moving or clearing the connection, as those dispatches would lose their place.
+]]
+const function preservePosition(connection: InternalConnection): ()
+	local dispatcher = activeDispatcher
+	while dispatcher do
+		if dispatcher.connection == connection then
+			dispatcher.connection = {
+				Connected = false,
+				_order = connection._order,
+				_movedTo = connection,
+			} :: any
+		end
+		dispatcher = dispatcher.outer
+	end
+end
 
 --[[
 	Runs a single listener cycle on the current thread.
 ]]
-const function runListenerCycle(state: { InternalConnection }, signal: InternalSignal, ...: unknown): ()
-	local node = state[1]
-	while node do
-		state[1] = node._next or popPreservedTailNext(signal)
+const function runListenerCycle(dispatcher: Dispatcher, signal: InternalSignal, ...: unknown): ()
+	local connection = dispatcher.connection
+	while connection do
+		connection.Callback(...)
 
-		node.Callback(...)
+		-- Read it back, as it's a stand-in if the connection was moved (see preservePosition).
+		-- False if the listener yielded, and the firing thread has already taken over the remaining connections.
+		connection = dispatcher.connection
+		if not connection then return end
 
-		-- Due to states being inaccessible to disconnections, the state may be stale.
-		-- This is an unfortunate cost we have to pay for correctness, but the more efficient dispatching technique
-		-- makes this well worth the single-digit percentage regression.
-		if node.Connected then
-			node = state[1]
-		else
-			node = node._next or popPreservedTailNext(signal)
-			state[1] = node :: InternalConnection?
-		end
+		connection = getNextConnection(connection :: InternalConnection, signal) or false
+		dispatcher.connection = connection :: InternalConnection | false
 	end
 end
 
-const function cacheThread(co: thread): ()
-	if not threadL1 then
-		threadL1 = co
+const function cacheDispatcher(dispatcher: Dispatcher): ()
+	if not dispatcherL1 then
+		dispatcherL1 = dispatcher
 	else
-		table.insert(threadL2, co)
+		dispatcherL2N += 1
+		dispatcherL2[dispatcherL2N] = dispatcher
 	end
 end
 
 --[[
-	Removes a thread from the cache if present.
+	Removes a dispatcher from the cache if present.
 ]]
-const function uncacheThread(co: thread): ()
-	if threadL1 == co then
-		threadL1 = nil
+const function uncacheDispatcher(dispatcher: Dispatcher): ()
+	if dispatcherL1 == dispatcher then
+		dispatcherL1 = nil
 		return
 	end
 
-	const index = table.find(threadL2, co)
+	const index = table.find(dispatcherL2, dispatcher)
 	if index then -- Swap-remove, the pool is unordered
-		const last = #threadL2
-		threadL2[index] = threadL2[last]
-		threadL2[last] = nil
+		const last = dispatcherL2N
+		dispatcherL2[index] = dispatcherL2[last]
+		dispatcherL2[last] = nil
+		dispatcherL2N -= 1
 	end
 end
 
 --[[
 	Indefinitely looping function body of dispatcher coroutines.
 ]]
-const function dispatcherBody(co: thread): ()
+const function dispatcherBody(dispatcher: Dispatcher): ()
 	while true do
-		runListenerCycle(coroutine.yield())
-		cacheThread(co)
+		runListenerCycle(dispatcher, coroutine.yield())
+		cacheDispatcher(dispatcher)
 	end
 end
 
 --[[
-	Creates and resumes a coroutine of `dispatcherBody`, and returns it.
+	Creates a dispatcher with a suspended coroutine of `dispatcherBody`, and returns it.
 ]]
-const function spawnDispatchThread(): thread
-	-- Create the thread and resume it immediately with itself as the only argument
+const function spawnDispatcher(): Dispatcher
 	const thread = coroutine.create(dispatcherBody)
-	coroutine.resume(thread, thread)
+	const dispatcher: Dispatcher = { connection = false, outer = false, thread = thread }
 
-	-- Eagerly remove the thread from the cache if it gets closed externally, so it can't be picked as a dead thread.
+	-- Resume it immediately with its dispatcher as the only argument
+	coroutine.resume(thread, dispatcher)
+
+	-- Eagerly remove the dispatcher from the cache if its thread gets closed externally, so it can't be picked while dead.
 	-- Dispatchers never return, and one that errors was running a listener, which means it can't be cached.
 	coroutine.finally(thread, function(status: string): ()
 		if status == "cancelled" then
-			uncacheThread(thread)
+			uncacheDispatcher(dispatcher)
 		end
 	end)
 
-	return thread
+	return dispatcher
 end
 
 --[[
-	Returns a dispatch thread, grabbing from cache or creating a new one.
-	Resume with a table with index 1 being the Connection node, Signal, and fire arguments.
+	Returns a dispatcher, grabbing from cache or creating a new one.
+	Set its connection to the first one to call, then resume its thread with the Signal and fire arguments.
 ]]
-const function getDispatchThread(): thread
-	local thread: thread?
-	if threadL1 then
-		thread = threadL1
-		threadL1 = nil
-	else
-		const poolSize = #threadL2
-		if poolSize ~= 0 then
-			thread = threadL2[poolSize]
-			threadL2[poolSize] = nil
-		end
+const function getDispatcher(): Dispatcher
+	local dispatcher = dispatcherL1
+	if dispatcher then
+		dispatcherL1 = nil
+	elseif dispatcherL2N ~= 0 then
+		dispatcher = dispatcherL2[dispatcherL2N]
+		dispatcherL2[dispatcherL2N] = nil
+		dispatcherL2N -= 1
 	end
 
 	-- NOTE:
 	-- Threads can be closed externally, even with coroutine.finally we should still check if we can resume it, as the
-	-- consumer can register a callback that runs before ours.
-	if not thread or not isThreadResumable(thread) then
+	-- consumer can register a callback that runs before ours (they're called in LIFO order).
+	if not dispatcher or not isThreadResumable(dispatcher.thread) then
 		-- Wrap return in parentheses to make it clear to the compiler that it's a single value.
-		return (spawnDispatchThread())
+		return (spawnDispatcher())
 	end
 
-	return thread
+	return dispatcher
 end
 
 -- StyLua's chained if-expression layout is much harder to read
@@ -208,7 +278,7 @@ const resumeThread = task and (
 		then task.spawn
 		else nil -- Fallback to below
 ) or (
-	if ERROR_INFO_MODE == "Warn" then
+	if ERROR_INFO_MODE ~= "None" then
 		(function(): ((thread, ...unknown) -> ()) -- "Auto" in production or "Warn" ERROR_INFO_MODE
 			const log = warn or print -- Portability, the environment might not have warn.
 
@@ -256,14 +326,35 @@ export type WrapConnection<OtherSignal> = Types.WrapConnection<OtherSignal>
 ]]
 type InternalConnection = Types.InternalConnection
 
+-- Shared by all signals, only the order within a signal matters
+local lastOrder = 0
+
+--[[
+	Returns the `_order` for a connection that is being linked, higher than any before it.
+]]
+const function nextOrder(): number
+	const order = lastOrder + 1
+	lastOrder = order
+	return order
+end
+
 const function baseLinkConnection(connection: InternalConnection, signal: InternalSignal, tail: InternalConnection?): ()
 	if tail then -- Link the connection to the tail connection if it exists
 		tail._next = connection
 		connection._prev = tail :: InternalConnection
 	else -- Otherwise, this is the first connection, set signal head to this.
 		signal._head = connection
+		connection._prev = nil
 	end
 
+	connection._next = nil -- A reconnected connection still has its old pointers, which would form a cycle
+
+	-- A connection that was linked before is being moved
+	if connection._order ~= 0 and signal._firing then
+		preservePosition(connection :: InternalConnection)
+	end
+
+	connection._order = nextOrder()
 	signal._tail = connection
 end
 
@@ -272,33 +363,6 @@ const function linkConnection(connection: InternalConnection, signal: InternalSi
 	connection.Connected = true
 
 	baseLinkConnection(connection :: InternalConnection, signal, signal._tail)
-end
-
---[[
-	A variant of <code>linkConnection</code> that handles iterator invalidation edge cases.
-]]
-const function linkConnectionNow(connection: InternalConnection, signal: InternalSignal): ()
-	if connection.Connected then return end
-	connection.Connected = true
-
-	local tail = signal._tail
-	if tail then
-		baseLinkConnection(connection :: InternalConnection, signal, tail :: InternalConnection)
-	else
-		-- In case the tail connection was disconnected during active iteration.
-		tail = signal._pTail
-		if tail then
-			if not tail._prev then
-				signal._head = connection :: InternalConnection
-			end
-
-			tail._next = connection :: InternalConnection
-		elseif not connection._prev then
-			signal._head = connection :: InternalConnection
-		end
-
-		signal._tail = connection :: InternalConnection
-	end
 end
 
 const function baseUnlinkConnection(prv: InternalConnection?, nxt: InternalConnection?, signal: InternalSignal): ()
@@ -326,31 +390,6 @@ const function unlinkConnection(connection: InternalConnection, signal: Internal
 	end
 end
 
---[[
-	A variant of <code>unlinkConnection</code> that handles iterator invalidation edge cases.
-]]
-const function unlinkConnectionNow(connection: InternalConnection, signal: InternalSignal): ()
-	if not connection.Connected then return end
-	connection.Connected = false
-
-	-- Bridge gaps, set prev next to this one's next and vice versa.
-	-- Do NOT clear pointers, as it can cause iterator invalidation.
-	const prv, nxt = connection._prev, connection._next
-
-	baseUnlinkConnection(prv, nxt, signal)
-
-	if nxt then
-		nxt._prev = prv
-	else -- This was the last link in the list, set tail to previous
-		if not prv then
-			removePreservedTailNext(signal)
-			signal._pTail = connection :: InternalConnection
-		end
-
-		signal._tail = prv
-	end
-end
-
 function Connection.Disconnect(self: InternalConnection): ()
 	const signal = self.Signal
 	if signal._firing then
@@ -364,12 +403,7 @@ function Connection.Disconnect(self: InternalConnection): ()
 end
 
 function Connection.DisconnectNow(self: InternalConnection): ()
-	const signal = self.Signal
-	if signal._firing then
-		unlinkConnectionNow(self, signal :: InternalSignal)
-	else
-		unlinkConnection(self, signal :: InternalSignal)
-	end
+	unlinkConnection(self, self.Signal :: InternalSignal)
 end
 
 function Connection.Reconnect(self: InternalConnection): ()
@@ -385,17 +419,17 @@ function Connection.Reconnect(self: InternalConnection): ()
 end
 
 function Connection.ReconnectNow(self: InternalConnection): ()
-	const signal = self.Signal
-	if signal._firing then
-		linkConnectionNow(self, self.Signal :: InternalSignal)
-	else
-		linkConnection(self, signal :: InternalSignal)
-	end
+	linkConnection(self, self.Signal :: InternalSignal)
+end
+
+const function clearConnection(connection: InternalConnection): ()
+	preservePosition(connection)
+	table.clear(connection)
 end
 
 const function destroyConnection(connection: InternalConnection): ()
 	unlinkConnection(connection, connection.Signal :: InternalSignal)
-	table.clear(connection)
+	clearConnection(connection)
 	setmetatable(connection, nil)
 end
 
@@ -414,12 +448,11 @@ end
 function Connection.DestroyNow(self: InternalConnection): ()
 	const signal = self.Signal
 	if signal._firing then
-		unlinkConnectionNow(self, signal :: InternalSignal)
+		unlinkConnection(self, signal :: InternalSignal)
 
-		-- We can't clear the table now, as it may be the active node and cause iterator invalidation.
-		-- Schedule it to be cleared after dispatch.
+		-- Clear the table only after dispatch, so that running listeners can still read its fields.
 		enqueueMutation(signal._mutations, {
-			f = table.clear :: any,
+			f = clearConnection,
 			c = self,
 		})
 
@@ -450,8 +483,9 @@ function Signal.GetConnections(self: InternalSignal): { Connection }
 	const connectionList: { InternalConnection } = {}
 	local connection = self._head
 	while connection do
-		connectionList[#connectionList + 1] = connection :: InternalConnection
-		connection = connection._next -- We don't need to account for pTails as we don't dispatch any listeners here.
+		table.insert(connectionList :: { any }, connection)
+		-- We don't need to account for disconnected connections as we don't dispatch any listeners here.
+		connection = connection._next
 	end
 
 	return connectionList :: { Connection }
@@ -495,35 +529,7 @@ function Signal.DisconnectAll(self: InternalSignal): ()
 	end
 end
 
---[[
-	Disconnects all connections from the signal.
-	
-	Doesn't clear _head and _tail.
-	Sets _next to nil to intentionally interrupt dispatch.
-]]
-const function breakConnectionList(signal: InternalSignal): ()
-	local connection = signal._head
-	while connection do
-		connection.Connected = false
-		connection._next, connection = nil, connection._next -- Remove _next and iterate
-	end
-end
-
-function Signal.DisconnectAllNow(self: InternalSignal): ()
-	if self._firing then
-		breakConnectionList(self)
-		removePreservedTailNext(self)
-		self._head = nil
-
-		const tail = self._tail
-		if tail then
-			self._pTail = tail :: InternalConnection
-			self._tail = nil
-		end
-	else
-		disconnectAll(self)
-	end
-end
+Signal.DisconnectAllNow = disconnectAll
 
 const function destroySignal(signal: InternalSignal): ()
 	const wrapConnection = signal._wrapConnection
@@ -532,7 +538,7 @@ const function destroySignal(signal: InternalSignal): ()
 	end
 
 	cancelAllMutations(signal)
-	breakConnectionList(signal)
+	disconnectAll(signal)
 
 	table.clear(signal)
 	setmetatable(signal, nil)
@@ -559,6 +565,9 @@ const function newUnlinkedConnection(signal: InternalSignal, func: (...unknown) 
 		Connected = false,
 		Callback = func,
 		Signal = signal,
+		_order = 0,
+		_prev = nil, -- Reserves the fields, so that linking it doesn't resize the table
+		_next = nil,
 	}, Connection) :: any
 end
 
@@ -568,41 +577,15 @@ const function newLinkedConnection(signal: InternalSignal, func: (...unknown) ->
 		Connected = true,
 		Callback = func,
 		Signal = signal,
+		_order = nextOrder(),
 		_prev = tail,
+		_next = nil, -- Reserves the field, so that linking the next connection doesn't resize the table
 	}, Connection) :: any
 
 	if tail then
 		tail._next = connection
 	else
 		signal._head = connection
-	end
-
-	signal._tail = connection
-
-	return connection
-end
-
---[[
-	A variant of <code>newLinkedConnection</code> that handles iterator invalidation edge cases.
-]]
-const function newLinkedConnectionNow(signal: InternalSignal, func: (...unknown) -> ()): InternalConnection
-	local tail = signal._tail
-	const connection: InternalConnection = setmetatable({
-		Connected = true,
-		Callback = func,
-		Signal = signal,
-		_prev = tail,
-	}, Connection) :: any
-
-	if tail then
-		tail._next = connection
-	else
-		tail = signal._pTail
-		signal._head = connection
-
-		if tail then
-			tail._next = connection
-		end
 	end
 
 	signal._tail = connection
@@ -628,26 +611,15 @@ const function signalConnect(signal: InternalSignal, func: (...unknown) -> ()): 
 	end
 end
 
---[[
-	A variant of <code>signalConnect</code> that handles iterator invalidation edge cases.
-]]
-const function signalConnectNow(signal: InternalSignal, func: (...unknown) -> ()): InternalConnection
-	if signal._firing then
-		return newLinkedConnectionNow(signal, func)
-	else
-		return newLinkedConnection(signal, func)
-	end
-end
-
 Signal.Connect = signalConnect
-Signal.ConnectNow = signalConnectNow
+Signal.ConnectNow = newLinkedConnection
 
 const function signalOnce(signal: InternalSignal, func: (...unknown) -> ()): InternalConnection
 	local connection: InternalConnection
 	connection = signalConnect(signal, function(...: unknown): ()
-		-- Even though this is not the immediate-mode method, we still use unlinkConnectionNow, as the disconnection
+		-- Even though this is not the immediate-mode method, we still unlink immediately, as the disconnection
 		-- happens during dispatch-time (it's effectively equivalent to DisconnectNow).
-		unlinkConnectionNow(connection :: InternalConnection, signal)
+		unlinkConnection(connection :: InternalConnection, signal)
 		func(...)
 	end)
 
@@ -656,8 +628,8 @@ end
 
 const function signalOnceNow(signal: InternalSignal, func: (...unknown) -> ()): InternalConnection
 	local connection: InternalConnection
-	connection = signalConnectNow(signal, function(...: unknown): ()
-		unlinkConnectionNow(connection :: InternalConnection, signal)
+	connection = newLinkedConnection(signal, function(...: unknown): ()
+		unlinkConnection(connection :: InternalConnection, signal)
 		func(...)
 	end)
 
@@ -668,64 +640,75 @@ Signal.Once = signalOnce
 Signal.OnceNow = signalOnceNow
 
 --[[
-	Yields the running thread, then unlinks the given connection from the signal, and returns any arguments returned from <code>coroutine.yield</code>.
+	Unlinks the connection of a waiting thread after it resumes, and returns the arguments it was resumed with.
 ]]
-const function safeAwaitSignal(connection: InternalConnection, signal: InternalSignal): ...unknown
+const function finishAwait<T...>(connection: InternalConnection, signal: InternalSignal, ...: T...): T...
 	-- NOTE:
 	-- If the waiting thread is closed, its connection stays linked until the next fire, which unlinks it and skips the
 	-- dead thread. coroutine.finally can't clean this up eagerly, as it would register on the caller's thread: callbacks
 	-- can't be removed (they'd pile up on threads calling Wait multiple times), and a coroutine.wrap'ped thread with one
 	-- errors when it finishes.
-	const args = { coroutine.yield() }
-	unlinkConnectionNow(connection, signal) -- Attempt unlink after resuming to account for external resumption
-	return table.unpack(args)
-end
-
-const function resumeAwaiting(thread: thread, ...: unknown): ()
-	-- Check that the thread is resumable to avoid nuisance errors.
-	if isThreadResumable(thread) then
-		resumeAwaitingThread(thread, ...)
-	end
+	unlinkConnection(connection, signal) -- Attempt unlink after resuming to account for external resumption
+	return ...
 end
 
 function Signal.Wait(self: InternalSignal): ...unknown
 	const thisThread = coroutine.running()
-	return safeAwaitSignal(
-		signalOnce(self, function(...: unknown): ()
-			resumeAwaiting(thisThread, ...)
-		end),
-		self
-	)
+	local connection: InternalConnection
+	connection = signalConnect(self, function(...: unknown): ()
+		unlinkConnection(connection :: InternalConnection, self)
+
+		-- Check that the thread is resumable to avoid nuisance errors.
+		if isThreadResumable(thisThread) then
+			resumeAwaitingThread(thisThread, ...)
+		end
+	end)
+
+	return finishAwait(connection, self, coroutine.yield())
 end
 
 function Signal.WaitNow(self: InternalSignal): ...unknown
 	const thisThread = coroutine.running()
-	return safeAwaitSignal(
-		signalOnceNow(self, function(...: unknown): ()
-			resumeAwaiting(thisThread, ...)
-		end),
-		self
-	)
+	local connection: InternalConnection
+	connection = newLinkedConnection(self, function(...: unknown): ()
+		unlinkConnection(connection :: InternalConnection, self)
+
+		if isThreadResumable(thisThread) then
+			resumeAwaitingThread(thisThread, ...)
+		end
+	end)
+
+	return finishAwait(connection, self, coroutine.yield())
 end
 
 --[[
 	Calls all currently connected functions and processes first-level mutations.
 ]]
 const function processDispatch(signal: InternalSignal, mutationList: { { Types.SignalMutation } }, ...: unknown): ()
-	const head = signal._head
-	if not head then return end
-
 	-- Dispatcher with minimized thread resumption, multiple listeners are dispatched within a thread until one yields.
-	-- Some alternatives for shared state were considered such as a function with upvalues, however they ended up being
-	-- less performant than this table solution.
-	const state = { head }
-	while state[1] do
-		resumeThread(getDispatchThread(), state, signal, ...)
+	-- NOTE: Don't return early without a head, a re-entrant fire still has to process the mutations queued after it.
+	local connection = signal._head
+	while connection do
+		const dispatcher = getDispatcher()
+		dispatcher.connection = connection :: InternalConnection
+		const outer = activeDispatcher
+		dispatcher.outer = outer
+		activeDispatcher = dispatcher
+		resumeThread(dispatcher.thread, signal, ...)
+		activeDispatcher = outer
+
+		-- Only still set if the listener yielded or errored. Clear it to take over the remaining connections, so that a
+		-- yielded thread doesn't call them again once it resumes.
+		const stopped = dispatcher.connection
+		if not stopped then break end
+
+		dispatcher.connection = false
+		connection = getNextConnection(stopped :: InternalConnection, signal)
 	end
 
 	-- Apply first-level mutations.
 	-- While table.remove would return the firstMutations array if it exists, the majority of use cases will see no
-	-- mutations, so it would generally be more performant to index first, then call `table.remove`.
+	-- mutations, so it would generally be more performant to index first, then call table.remove.
 	const firstMutations = mutationList[1]
 	if not firstMutations then return end
 
@@ -737,7 +720,7 @@ const function processDispatch(signal: InternalSignal, mutationList: { { Types.S
 			local _: typeof(assert(mutation.f == nil))
 			-- The function is only undefined for re-entrant firing.
 			-- As re-entrant firing creates a new mutation level, no more mutations will be on this level.
-			processDispatch(signal, mutationList, table.unpack(mutation))
+			processDispatch(signal, mutationList, table.unpack(mutation, 1, mutation.n))
 			return
 		end
 
@@ -752,29 +735,32 @@ const function processDispatch(signal: InternalSignal, mutationList: { { Types.S
 end
 
 function Signal.Fire(self: InternalSignal, ...: unknown): ()
-	const mutations = self._mutations
 	if self._firing then
-		enqueueMutationLevel(mutations, { f = nil, ... })
-	else
+		enqueueMutationLevel(self._mutations, table.pack(...) :: any)
+	elseif self._head then
 		self._firing = true
-		processDispatch(self, mutations, ...)
+		processDispatch(self :: InternalSignal, self._mutations, ...)
 
 		-- Only the first non-reentrant fire is not queued, and as it's "blocking" we can safely clear _firing
-		-- unconditionally since all other operations will have completed during invocation.
-		self._firing = nil
+		-- since all other operations will have completed during invocation.
+		-- Already cleared if the signal was destroyed, avoid adding the field back.
+		if self._firing then
+			self._firing = false
+		end
 	end
 end
 
 function Signal.FireNow(self: InternalSignal, ...: unknown): ()
+	if not self._head then return end
+
+	const isOutermost = not self._firing
 	self._firing = true
+	processDispatch(self :: InternalSignal, self._mutations, ...)
 
-	const mutations = self._mutations
-	processDispatch(self, mutations, ...)
-
-	-- FireNow cannot unconditionally clear _firing because it skips re-entrancy, and as such can return before other
-	-- invocations complete. Check that there are no more mutations before resetting the flag.
-	if not mutations[1] then
-		self._firing = nil
+	-- FireNow skips re-entrancy, and as such can return before the invocation it was called from completes.
+	-- Only the outermost fire can reset the flag.
+	if isOutermost and self._firing then
+		self._firing = false
 	end
 end
 
@@ -793,6 +779,7 @@ end
 function NamedSignal.new<Signature>(): Signal<unknownFallback<Signature, Types.DefaultSignature>>
 	return setmetatable({
 		_mutations = {},
+		_firing = false, -- Not nil, as missing fields go through the slower __index lookup
 	}, Signal) :: any
 end
 
@@ -802,6 +789,7 @@ end
 function NamedSignal.wrap<OtherSignal>(otherSignal: OtherSignal & RBXScriptSignal): WrapSignal<OtherSignal>
 	const signal: InternalSignal = setmetatable({
 		_mutations = {},
+		_firing = false, -- Not nil, as missing fields go through the slower __index lookup
 	}, Signal) :: any
 
 	signal._wrapConnection = otherSignal:Connect(function(...: unknown): ()
