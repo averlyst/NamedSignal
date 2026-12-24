@@ -91,7 +91,7 @@ const scenarios: (Omit<Scenario, "unit"> & Partial<Scenario>)[] = [
 export const SCENARIOS: Scenario[] = scenarios.map((scenario) => ({ unit: "listener", ...scenario }));
 
 // A fixed order, which also decides the colors (see Benchmarks.astro)
-const ORDER = [MAIN, VARIANT, "GoodSignal", "RbxUtilSignal", "FastSignal", "SignalPlus", "LemonSignal", "LemonSignalV1", "SomeSignal", "BindableEvent"];
+const ORDER = [MAIN, VARIANT, "GoodSignal", "RbxUtilSignal", "FastSignal", "SignalPlus", "LemonSignal", "LemonSignalV1", "LuauSignal", "SomeSignal", "BindableEvent"];
 
 export const LIBRARIES: Library[] = (data.libraries as Library[]).toSorted((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 export const { date, runs, studio } = data;

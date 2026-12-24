@@ -141,6 +141,7 @@ const firstCounts = getCounts(SCENARIOS[0].id);
 		--series-6: #0aac23;
 		--series-7: #9887ef;
 		--series-8: #d63f3f;
+		--series-9: #00a5c4;
 
 		display: flex;
 		flex-direction: column;
@@ -158,6 +159,7 @@ const firstCounts = getCounts(SCENARIOS[0].id);
 		--series-6: #008a17;
 		--series-7: #6a4ce2;
 		--series-8: #c62828;
+		--series-9: #00a5c4;
 	}
 
 	.benchmarks [data-library="NamedSignal"],
@@ -185,6 +187,9 @@ const firstCounts = getCounts(SCENARIOS[0].id);
 	}
 	.benchmarks [data-library="SomeSignal"] {
 		--series: var(--series-8);
+	}
+	.benchmarks [data-library="LuauSignal"] {
+		--series: var(--series-9);
 	}
 
 	.benchmarks [hidden] {
@@ -337,6 +342,11 @@ const firstCounts = getCounts(SCENARIOS[0].id);
 		);
 	}
 
+	/* Its color is close to RbxUtil Signal's, as there are no more that differ enough from all others */
+	.benchmarks :is(.swatch, .bar)[data-library="LuauSignal"] {
+		background: radial-gradient(circle, var(--series) 1.5px, color-mix(in srgb, var(--series) 35%, transparent) 2px) 0 0 / 4px 4px;
+	}
+
 	/* Bars */
 
 	.benchmarks .bars {
@@ -473,6 +483,11 @@ const firstCounts = getCounts(SCENARIOS[0].id);
 
 	.benchmarks .plot .line:is([data-library="NamedSignalFull"], [data-library="LemonSignalV1"]) {
 		stroke-dasharray: 5 5;
+	}
+
+	.benchmarks .plot .line[data-library="LuauSignal"] {
+		stroke-dasharray: 0.1 5;
+		stroke-width: 3;
 	}
 
 	.benchmarks .plot .marker {

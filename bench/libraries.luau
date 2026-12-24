@@ -111,6 +111,18 @@ const LIBRARIES: { Library } = {
 		},
 	},
 	{
+		-- Its API has other names and returns functions to disconnect with, which `compare.server.luau` adapts to
+		id = "LuauSignal",
+		name = "LuauSignal",
+		version = "0.7.0",
+		url = "https://ffrostfall.github.io/luausignal/docs/intro",
+		source = {
+			repository = "ffrostfall/LuauSignal",
+			commit = "84a9672aed30c0e142a14fe3221eece4dda2516f",
+			files = { ["init.luau"] = "src/init.luau" },
+		},
+	},
+	{
 		-- Only published on the Creator Store, which can't be downloaded without Studio and only has the latest version
 		id = "SomeSignal",
 		name = "SomeSignal",

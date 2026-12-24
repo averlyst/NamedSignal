@@ -11,6 +11,8 @@
 	  round also times firing without any, and the difference of the best times is used.
 	* `fireClosed` also closes the thread of every listener once it finished, so a cached thread is never usable again.
 	  Libraries that try to use one anyway fail it. They are listed in `failures` instead of getting a time.
+	* `firePayload` is also failed by libraries that don't pass on every argument.
+	* Libraries with another API are adapted without wrapping their functions, as that would add to their times.
 
 	Prints the results as one line of JSON between two markers.
 ]]
@@ -20,7 +22,8 @@
 const HttpService = game:GetService("HttpService")
 const ServerStorage = game:GetService("ServerStorage")
 
-type Connection = { Disconnect: (self: any) -> () }
+-- Some libraries return a function that disconnects instead of an object
+type Connection = { Disconnect: (self: any) -> () } | () -> ()
 -- What listeners connect to and what gets fired, which differ only for BindableEvent
 type Pair = { event: any, signal: any }
 -- `only` is the id of the one scenario to measure the library in, if it isn't for all of them
@@ -176,6 +179,7 @@ const SCENARIOS: { Scenario } = {
 		create = function(library, count)
 			const lists: { { Connection } } = {}
 			const kept: { Pair } = {}
+			const isFunction = type(library.new().event:Connect(noop)) == "function"
 			return {
 				prepare = function(iterations)
 					for i = 1, iterations do
@@ -183,13 +187,21 @@ const SCENARIOS: { Scenario } = {
 						lists[i] = connectAll(kept[i].event, count, noop)
 					end
 				end,
-				run = function(iterations)
-					for i = 1, iterations do
-						for _, connection in lists[i] do
-							connection:Disconnect()
+				run = if isFunction
+					then function(iterations)
+						for i = 1, iterations do
+							for _, disconnect in lists[i] do
+								(disconnect :: any)()
+							end
 						end
 					end
-				end,
+					else function(iterations)
+						for i = 1, iterations do
+							for _, connection in lists[i] do
+								(connection :: any):Disconnect()
+							end
+						end
+					end,
 			}
 		end,
 	},
@@ -275,9 +287,36 @@ const SCENARIOS: { Scenario } = {
 				end,
 			}
 		end,
+		verify = function(library)
+			const pair = library.new()
+			for _, count in ARGUMENT_COUNTS do
+				local received = 0
+				const connection: any = pair.event:Connect(function(...)
+					received = select("#", ...)
+				end)
+				pair.signal:Fire(table.unpack(table.create(count, 1)))
+				if type(connection) == "function" then
+					connection()
+				else
+					connection:Disconnect()
+				end
+				-- Some always pass a fixed number of arguments, so having more than needed is fine
+				assert(received >= count, `only {received} of {count} arguments were passed`)
+			end
+		end,
 		isDifference = true,
 	},
 }
+
+--- Adds the usual method names to the class of LuauSignal, which only has lowercase ones
+const function addAliases(signal: any): ()
+	if type(signal) ~= "table" or signal.Fire or not signal.fire then return end
+	const class = getmetatable(signal)
+	class.Connect = class.connect
+	class.Once = class.once
+	class.Wait = class.wait
+	class.Fire = class.fire
+end
 
 --- Loads a fresh copy of a library's module
 const function load(module: ModuleScript): Library
@@ -285,6 +324,7 @@ const function load(module: ModuleScript): Library
 	copy.Parent = ServerStorage
 	const exported = (require :: any)(copy)
 	const new = if type(exported) == "function" then exported else exported.new
+	addAliases(new())
 	return {
 		id = module.Name,
 		only = module:GetAttribute("Only") :: string?,
