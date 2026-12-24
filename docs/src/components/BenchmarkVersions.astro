@@ -1,0 +1,14 @@
+---
+// The libraries in the benchmarks and which version of them was measured.
+import { LIBRARIES, VARIANT } from "../lib/benchmarks";
+---
+
+<ul>
+	{
+		LIBRARIES.filter(({ id }) => id !== VARIANT).map(({ name, version, url }) => (
+			<li>
+				<a href={url}>{name}</a> ({version})
+			</li>
+		))
+	}
+</ul>

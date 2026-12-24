@@ -1,0 +1,135 @@
+---
+title: NamedSignal
+description: A signal implementation for Luau with a nice balance of ergonomics, performance, and features.
+template: splash
+editUrl: false
+lastUpdated: false
+hero:
+  title: Signals that remember<br /><span class="accent">your parameter names.</span>
+  tagline: A signal implementation for Luau with a nice balance of ergonomics, performance, and features.
+  image:
+    html: |
+      <div class="av-window" aria-label="Creating a signal with a named parameter, which is auto-filled when connecting to it" role="img">
+        <div class="av-window-bar"><span>cat.luau</span></div>
+        <pre><span class="k">local</span> catEvent = Signal.<span class="f">new</span><span class="p">&lt;&lt;</span>
+        (name: <span class="s">string</span>) -> ()
+      <span class="p">>></span>()
+
+      <span class="c">-- `name` is auto-filled, not `a01`!</span>
+      catEvent:<span class="f">Connect</span>(<span class="k">function</span>(name: <span class="s">string</span>)
+        <span class="f">print</span>(<span class="s">`Hi {name}!`</span>)
+      <span class="k">end</span>)
+
+      catEvent:<span class="f">Fire</span>(<span class="s">"Herbert"</span>)</pre>
+      </div>
+  actions:
+    - text: Get started
+      link: /NamedSignal/getting-started/introduction/
+      icon: right-arrow
+    - text: API reference
+      link: /NamedSignal/api-reference/api-overview/
+      icon: open-book
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from "@astrojs/starlight/components";
+import FeatureCard from "@avurasoft/starlight-theme/components/FeatureCard.astro";
+import { fireSpeedup } from "../../lib/benchmarks";
+
+<CardGrid stagger>
+	<FeatureCard title="Richer autofill" icon="pencil" href="/NamedSignal/getting-started/quick-start/#type-annotation">
+		Auto-fill your **parameter names** along with their types (*`a01: type`* begone!)
+	</FeatureCard>
+	<FeatureCard title="Strict typechecking" icon="approve-check-circle" href="/NamedSignal/api-reference/api-overview/#types">
+		Fully **strictly typed** for the New Luau Type Solver.
+	</FeatureCard>
+	<FeatureCard title="Deferred mutations" icon="random" href="/NamedSignal/api-reference/deferred-mutations/">
+		Get **predictable behavior** and prevent edge case bugs.
+	</FeatureCard>
+	<FeatureCard title="High performance" icon="rocket" href="/NamedSignal/additional-info/performance/">
+		DX balanced with performance: over **{fireSpeedup("BindableEvent", 10)}× as fast** as BindableEvents when firing 10 listeners.
+	</FeatureCard>
+</CardGrid>
+
+## Richer Autofill
+
+Named parameters, the key feature of NamedSignal, provide more semantic information than just the type alone.
+
+Simply use the function type syntax to define names!
+
+```luau {2}
+local catEvent = Signal.new<<
+	(name: string) -> ()
+>>()
+
+-- Parameter names and types get auto-filled!
+catEvent:Connect(function(name: string)
+	print(`Hi {name}!`)
+end)
+
+catEvent:Fire("Herbert") --> "Hi Herbert!"
+```
+
+## Strict Typechecking
+
+Catch bugs before they ever happen with Luau's strict typechecking.
+
+```luau {2} del="100"
+local stringAdded = Signal.new<<
+	(item: string) -> ()
+>>()
+
+-- TypeError: Expected this to be 'string', but got 'number'
+stringAdded:Fire(100)
+```
+
+## Deferred Mutations
+
+Defer mutations for more predictable and consistent behavior, eliminating edge cases.
+
+```luau {4, 8-9}
+local connection: Signal.Connection
+
+signal:Once(function()
+	connection:Disconnect()
+end)
+
+connection = signal:Connect(function()
+	-- Some really important code that needs to run every cycle!
+	print("meow")
+end)
+
+signal:Fire() --> "meow"
+```
+
+:::note[Why?]
+Invocation is treated as sending a message to a snapshot of listeners; every listener that was connected at the time of `:Fire()` should get the message.
+
+Have code that relies on immediate changes? There's an [escape hatch](/NamedSignal/api-reference/deferred-mutations/#the-ability-to-opt-out).
+:::
+
+Read more about deferred mutations on the [dedicated page](/NamedSignal/api-reference/deferred-mutations/).
+
+## Performance
+
+While NamedSignal was primarily designed with DX in mind, it's also optimized to perform well in the majority of use cases: from light signals to extremes with thousands of connections.
+
+Its dispatcher only resumes another thread when a listener yields, instead of once per listener. Firing a signal with 10 listeners is **over {fireSpeedup("BindableEvent", 10)}× as fast** as with a BindableEvent and **over {fireSpeedup("GoodSignal", 10)}× as fast** as with GoodSignal, and the gap grows with more of them.
+
+Other operations have different winners. [Compare them yourself](/NamedSignal/additional-info/benchmarks/), or read about the [optimizations](/NamedSignal/additional-info/performance/).
+
+## Interested?
+
+<CardGrid>
+	<LinkCard title="Introduction" description="What signals are, and how NamedSignal compares to other libraries." href="/NamedSignal/getting-started/introduction/" />
+	<LinkCard title="Installation" description="Get NamedSignal from GitHub, pesde, Ember or Wally." href="/NamedSignal/getting-started/installation/" />
+	<LinkCard title="Quick Start" description="Create, connect to, and fire your first signal." href="/NamedSignal/getting-started/quick-start/" />
+	<LinkCard title="Benchmarks" description="Compare NamedSignal with other libraries interactively." href="/NamedSignal/additional-info/benchmarks/" />
+</CardGrid>
+
+<div class="av-disclosure">
+	<a href="https://scds.igottic.com">
+		<img src="/NamedSignal/oib-rating.svg" alt="SCDS AI usage disclosure badge: OIB" width="72" height="69" />
+	</a>
+	<p>Occasional AI usage for implementation, not impacting experience.</p>
+</div>

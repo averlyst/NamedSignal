@@ -1,0 +1,21 @@
+---
+// Marks a member as read-only. Muted, because it repeats on every row of the API tables.
+import { Badge } from "@astrojs/starlight/components";
+---
+
+<Badge text="read" class="read-badge" />
+
+<style is:global>
+	.sl-badge.read-badge {
+		--sl-color-bg-badge: transparent;
+		--sl-color-border-badge: var(--sl-color-gray-5);
+		--sl-color-text-badge: var(--sl-color-gray-3);
+	}
+
+	/* Keep the badges and the member name on one line where there's room. */
+	@media (min-width: 84rem) {
+		td:has(> .read-badge) {
+			white-space: nowrap;
+		}
+	}
+</style>

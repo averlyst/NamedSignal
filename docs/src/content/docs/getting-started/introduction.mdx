@@ -1,0 +1,124 @@
+---
+title: Introduction
+description: What signals are, why to use NamedSignal, and how it compares to other libraries.
+---
+
+import ComparisonRow from "../../../components/ComparisonRow.astro";
+import ComparisonTable from "../../../components/ComparisonTable.astro";
+import Resumption from "../../../partials/Resumption.mdx";
+import ThreadEdgeCases from "../../../partials/ThreadEdgeCases.mdx";
+import ThreadReuse from "../../../partials/ThreadReuse.mdx";
+import TypeChecking from "../../../partials/TypeChecking.mdx";
+
+## What are Signals?
+
+A **Signal** is an implementation of the [Observer Pattern](https://en.wikipedia.org/wiki/Observer_pattern). They're used to manage communication between different scripts, promoting loose coupling and readability, resulting in a more modular and maintainable codebase.
+
+:::tip[Roblox signals vs. web signals]
+Not to be confused with modern web development terminology, Signals here refer to **Event Emitters**, not reactive state primitives!
+:::
+
+## Why use NamedSignal?
+
+Rather than go all out on a single selling point, NamedSignal balances **[performance](/NamedSignal/additional-info/performance/)**, **developer experience**, and **correctness**.
+
+Most notably, we support [**named parameters**](/NamedSignal/getting-started/quick-start/#type-annotation) (hence the name, *<u>Named</u>Signal*), which lend you more useful information in lambdas than the type alone.
+
+We mirror the standard signal API, along with additional features seen in some other libraries like `Connection:Reconnect()`, so switching to NamedSignal is as simple as swapping modules out!
+
+## Comparisons
+
+See how NamedSignal compares to alternatives! For their speed, see the [interactive benchmarks](/NamedSignal/additional-info/benchmarks/).
+
+### vs. BindableEvent {#vs-bindableevent}
+
+The [`BindableEvent`](https://create.roblox.com/docs/reference/engine/classes/BindableEvent), with the [`RBXScriptSignal`](https://create.roblox.com/docs/reference/engine/datatypes/RBXScriptSignal) and [`RBXScriptConnection`](https://create.roblox.com/docs/reference/engine/datatypes/RBXScriptConnection) it provides access to, forms the Roblox engine's implementation of the event emitter pattern.
+
+Bindables established the convention that many signal libraries continue to follow and take inspiration from, however they suffer from **shortfalls regarding data marshalling**, and **lack modern amenities** such as type-checking.
+
+<ComparisonTable library="BindableEvent">
+	<ComparisonRow feature="Arguments" namedTitle="✅ No limitations" otherTitle="❌ C++ marshalling">
+		<Fragment slot="named">
+			<p>Passes arguments directly, preserving tables, references, metatables, and other values.</p>
+		</Fragment>
+		<Fragment slot="other">
+			<p>The engine copies values: mixed tables break, arbitrary keys are unsupported, cyclic tables cause an error, metatables and identities are lost, and other [limitations](https://create.roblox.com/docs/scripting/events/bindable#argument-limitations) apply.</p>
+		</Fragment>
+	</ComparisonRow>
+	<ComparisonRow feature="Type-checking" namedTitle="✅ Full support" otherTitle="❌ No support">
+		<Fragment slot="named">
+			<p>Type-checks signal arguments in all relevant contexts, and auto-fills parameter names when using the standard [`Signal`](/NamedSignal/api-reference/api-overview/#signal-type) type.</p>
+		</Fragment>
+		<Fragment slot="other">
+			<p>Lacks any interface to define types or parameter names.</p>
+		</Fragment>
+	</ComparisonRow>
+	<ComparisonRow feature="Object lifecycle" namedTitle="📏 Simple" otherTitle="🍝 Messy">
+		<Fragment slot="named">
+			<p>Single-line creation with `Signal.new()`. Simple clean-up with convenient methods, or just 'forget and GC'.</p>
+		</Fragment>
+		<Fragment slot="other">
+			<p>Boilerplate `Instance.new()` for every event. May leak memory if not explicitly cleaned up, which requires tracking connections or destroying the object.</p>
+		</Fragment>
+	</ComparisonRow>
+	<ComparisonRow feature="Performance" namedTitle="🪶 Low overhead Luau" otherTitle="🪨 Heavy engine overhead">
+		<Fragment slot="named">
+			<p>Luau implementation with several [optimizations](/NamedSignal/additional-info/performance/#optimizations) and low overhead.</p>
+		</Fragment>
+		<Fragment slot="other">
+			<p>Copying values between Luau and the engine degrades performance, more so with larger payloads.</p>
+		</Fragment>
+	</ComparisonRow>
+</ComparisonTable>
+
+### vs. GoodSignal and RbxUtil Signal {#vs-goodsignal-rbxutilsignal}
+
+Stravant's [GoodSignal](https://github.com/stravant/goodsignal/tree/master) is the de facto standard of Roblox signal libraries, with sleitnick's [RbxUtil Signal](https://sleitnick.github.io/RbxUtil/api/Signal/) being a direct extension of it.
+
+As sleitnick's fork is extremely similar, just with some added methods and types, we'll compare with only RbxUtil Signal for simplicity.
+
+<ComparisonTable library="RbxUtil Signal">
+	<TypeChecking />
+	<ThreadEdgeCases />
+	<ComparisonRow feature="Disconnecting" namedTitle="Always O(1)" otherTitle="O(n) worst case">
+		<Fragment slot="named">
+			<p>Uses a [doubly linked list](https://en.wikipedia.org/wiki/Doubly_linked_list) to maintain order, while allowing for quick constant-time disconnects in all cases.</p>
+		</Fragment>
+		<Fragment slot="other">
+			<p>Uses a singly linked list that does not track the previous node, so older connections have to be searched for.</p>
+		</Fragment>
+	</ComparisonRow>
+	<ThreadReuse />
+	<Resumption />
+</ComparisonTable>
+
+### vs. FastSignal {#vs-fastsignal}
+
+Comparing with [FastSignal](https://rblxutils.github.io/FastSignal/) in its default, immediate mode:
+
+<ComparisonTable library="FastSignal">
+	<TypeChecking />
+	<ThreadEdgeCases />
+	<ThreadReuse />
+	<Resumption />
+</ComparisonTable>
+
+### vs. Signal+ {#vs-signalplus}
+
+[Signal+](https://alexxander.gitbook.io/signalplus) focuses on speed and a small API.
+
+<ComparisonTable library="Signal+">
+	<TypeChecking />
+	<ThreadEdgeCases />
+	<Resumption />
+</ComparisonTable>
+
+### vs. LemonSignal {#vs-lemonsignal}
+
+[LemonSignal](https://data-oriented-house.github.io/LemonSignal/) is a fairly competent signal library, featuring the standard and extended signal API of most other libraries.
+
+<ComparisonTable library="LemonSignal">
+	<TypeChecking />
+	<ThreadEdgeCases />
+	<Resumption />
+</ComparisonTable>

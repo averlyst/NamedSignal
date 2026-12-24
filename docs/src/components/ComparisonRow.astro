@@ -1,0 +1,16 @@
+---
+// One feature in a ComparisonTable. The `named` and `other` slots explain the titles.
+// (MDX drops props that have the same name as a slot, so they can't be shorter.)
+interface Props {
+	feature: string;
+	namedTitle: string;
+	otherTitle: string;
+}
+const { feature, namedTitle, otherTitle } = Astro.props;
+---
+
+<tr>
+	<td>{feature}</td>
+	<td><strong>{namedTitle}</strong><slot name="named" /></td>
+	<td><strong>{otherTitle}</strong><slot name="other" /></td>
+</tr>

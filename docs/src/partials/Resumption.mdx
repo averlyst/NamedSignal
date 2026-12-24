@@ -1,0 +1,10 @@
+import ComparisonRow from "../components/ComparisonRow.astro";
+
+<ComparisonRow feature="Dispatching" namedTitle="Resumes once per yield" otherTitle="Resumes once per listener">
+	<Fragment slot="named">
+		<p>Resumes another thread only when a listener yields, greatly improving performance for signals with several non-yielding listeners.</p>
+	</Fragment>
+	<Fragment slot="other">
+		<p>Always resumes a thread for each listener and pays that overhead every time, which scales poorly with more connections.</p>
+	</Fragment>
+</ComparisonRow>

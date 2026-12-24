@@ -1,0 +1,10 @@
+import ComparisonRow from "../components/ComparisonRow.astro";
+
+<ComparisonRow feature="Thread reuse" namedTitle="Every thread" otherTitle="A single thread">
+	<Fragment slot="named">
+		<p>Reuses all created threads to reduce overhead and churn for asynchronous listeners.</p>
+	</Fragment>
+	<Fragment slot="other">
+		<p>Faster than no cache for synchronous listeners, but slow churn for asynchronous ones.</p>
+	</Fragment>
+</ComparisonRow>

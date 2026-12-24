@@ -1,0 +1,71 @@
+---
+title: Benchmarks
+description: Compare the speed of NamedSignal, GoodSignal, RbxUtil Signal, FastSignal, Signal+, LemonSignal, SomeSignal and BindableEvent.
+---
+
+import Benchmarks from "../../../components/Benchmarks.astro";
+import BenchmarkVersions from "../../../components/BenchmarkVersions.astro";
+import { date, runs, studio } from "../../../lib/benchmarks";
+
+Pick an operation and compare how long it takes in each library, from a single listener to a thousand, or with up to a hundred arguments.
+
+<Benchmarks />
+
+## Reading the Results
+
+These are **microbenchmarks**: listeners do nothing, so only the overhead of the library is left. In a real game, what your listeners do usually matters far more than the signal calling them. Differences only add up for signals that fire very often, or have many listeners.
+
+### Where NamedSignal is ahead
+
+- **Firing**, more so with more listeners. It only resumes another thread [when a listener yields](/NamedSignal/additional-info/performance/#minimized-resumption-for-non-yielding-connections), while the others do so for every listener.
+- **Handling closed threads**, which most other Luau libraries fail at. See [below](#when-threads-get-closed).
+
+### Where it isn't
+
+- **Firing with listeners that yield** is faster in SomeSignal. NamedSignal comes second, as it also reuses every thread.
+- **Connecting** takes longer than in most other Luau libraries. Connections hold more information, which is what keeps disconnecting quick and the order correct when listeners change the signal during a fire.
+- **Disconnecting** is slightly slower than in most other libraries with doubly linked lists. All of them stay constant per listener, while in GoodSignal and RbxUtil Signal it gets slower with more listeners.
+- **`Wait`** takes the longest out of the Luau libraries.
+- **In Roblox Studio**, firing has a higher base cost, because errors get full tracebacks there. That makes NamedSignal slower than other Luau libraries for a single listener. Select "NamedSignal (Studio mode)" to see it, and see [`ERROR_INFO_MODE`](/NamedSignal/api-reference/api-overview/#config-error-info-mode) for what it does.
+
+### When firing with many arguments
+
+"Fire (payload size)" shows what a library does with the arguments. It's only the time that they add, compared with firing the same signal without any. Calling the listeners isn't included.
+
+- **Most Luau libraries** only pass the arguments on to each listener's thread, so they add very little. In NamedSignal it's less than half of that, as listeners that don't yield share a thread.
+- **BindableEvent** converts and copies every argument for each listener. That takes around ten times as long.
+- **LemonSignal before v2** could take extra arguments in `Connect` to pass to the listener. For each of those connections, every fire copies the payload into a table and back out. "LemonSignal v1" is measured with one extra argument. Without any, it's as fast as v2, so it's not part of the other benchmarks.
+
+### When threads get closed
+
+Libraries keep the threads that listeners ran on, to use them again. "Fire (threads closed)" is the worst case for that: every thread is closed on purpose with `coroutine.close` after a single use, so none can ever be reused.
+
+NamedSignal and SomeSignal check threads before using them, so they create a new one for every listener instead. That takes several times as long as reusing them, and SomeSignal is about twice as fast at it. The other Luau libraries try to run listeners on the closed threads, so `Fire` errors and the remaining listeners aren't called:
+
+- In **GoodSignal**, **RbxUtil Signal** and **FastSignal**, the closed thread is never replaced. From then on, every fire of every signal fails.
+- In **Signal+** and **LemonSignal**, one fire fails for each closed thread, after which they work again.
+
+BindableEvent isn't affected, and is about as fast as NamedSignal with many listeners.
+
+There are two ways for a thread to be closed after its listener finished:
+
+- Something closes it directly, for example by keeping the result of `coroutine.running()` for a later clean-up.
+- The listener called a yielding engine method, such as `Players:GetNameFromUserIdAsync()`, and something else resumed its thread before the method was done. The listener then carries on and finishes, but if the method fails later, its error still goes to that thread and closes it. Nothing in your code closes a thread here, which makes it hard to track down.
+
+## Method
+
+- Measured on {date} on a server in Roblox Studio {studio}, on one desktop PC. Your numbers will differ, but how the libraries compare should be similar. Libraries were left as published: FastSignal and LemonSignal ask for native code generation, the others don't.
+- Signals are fired with two numbers, except in "Fire (payload size)". BindableEvent copies its arguments, so it also gets slower with larger ones, such as big tables.
+- Libraries take turns in short rounds, so that a slow moment doesn't only affect one of them.
+- The best round counts, as background noise only ever adds time. Each library is loaded five times and the median of these copies is used, then the lowest of {runs} runs.
+- "Fire (payload size)" subtracts the time of firing without arguments, measured in the same rounds. It uses the median of the runs, as noise can also make a difference smaller. For LemonSignal v1, the time without arguments is also without the extra one.
+- A library "fails" an operation if it errors or doesn't call every listener.
+- NamedSignal is measured with the settings that live servers use by default, unless it says "Studio mode".
+- SomeSignal is measured in its default mode, "Async". Its "Sync" mode doesn't use other threads, so listeners that yield hold up the fire.
+- Disconnecting goes from the oldest listener to the newest, which is the slowest order for singly linked lists like GoodSignal's.
+
+These versions were compared:
+
+<BenchmarkVersions />
+
+To run it yourself, follow the instructions in [`bench/libraries.luau`](https://github.com/averlyst/NamedSignal/blob/main/bench/libraries.luau). If you find a mistake in the method, please [open an issue](https://github.com/averlyst/NamedSignal/issues)!
