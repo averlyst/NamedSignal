@@ -3,9 +3,10 @@
 #
 # 1. check: the tag must match `version` in default.pkg.luau, and CHANGELOG.md must have notes under a heading that
 #    starts with `## [<version>]` (e.g. `## [2.3.5] - 2026-12-14`).
-# 2. github-release: builds Signal.rbxm with Rojo and creates the GitHub release, with the changelog section as its
+# 2. test: the test suite must pass (see test.yml).
+# 3. github-release: builds Signal.rbxm with Rojo and creates the GitHub release, with the changelog section as its
 #    notes. Versions with a pre-release part (`v3.0.0-rc.1`) are published as pre-releases.
-# 3. publish: publishes to Wally, pesde and Ember with pkgtool. Needs the repository secrets WALLY_TOKEN, PESDE_TOKEN
+# 4. publish: publishes to Wally, pesde and Ember with pkgtool. Needs the repository secrets WALLY_TOKEN, PESDE_TOKEN
 #    and EMBER_TOKEN. embr can't be installed through Rokit, so it is downloaded from its GitHub release
 #    (https://emberpm.dev/docs/installation); bump EMBR_VERSION to update it.
 
@@ -57,8 +58,11 @@ jobs:
           path: release-notes.md
           if-no-files-found: error
 
+  test:
+    uses: ./.github/workflows/test.yml
+
   github-release:
-    needs: check
+    needs: [check, test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -89,7 +93,7 @@ jobs:
             "${flags[@]}"
 
   publish:
-    needs: check
+    needs: [check, test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
