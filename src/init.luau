@@ -1,7 +1,7 @@
 --[[
 	-- NamedSignal --
 	
-	v2.3.6
+	v2.4.0
 
 	A signal implementation for Luau, with a nice balance of ergonomics, performance, and features.
 	Most notably, you can use function types to get named parameters!
