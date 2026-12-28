@@ -13,11 +13,11 @@ Pick an operation and compare how long it takes in each library, from a single l
 
 ## Reading the Results
 
-These are **microbenchmarks**: listeners do nothing, so only the overhead of the library is left. In a real game, what your listeners do usually matters far more than the signal calling them. Differences only add up for signals that fire very often, or have many listeners.
+These are **microbenchmarks**: they measure only the overhead of the library itself. In a real game, the work your listeners do usually matters far more than the signal calling them. Differences only add up for signals that fire very often, or have many listeners.
 
 ### Where NamedSignal is ahead
 
-- **Firing**, more so with more listeners. It only resumes another thread [when a listener yields](/NamedSignal/additional-info/performance/#minimized-resumption-for-non-yielding-connections). Of the others, only LuauSignal does the same and comes second with many listeners, while the rest do so for every listener.
+- **Firing**, more so with more listeners. It only resumes another thread [when a listener yields](/NamedSignal/additional-info/performance/#minimized-resumption-for-non-yielding-connections). Of the others compared here, only LuauSignal does the same and comes second with many listeners, while the rest do so for every listener.
 - **Handling closed threads**, which most other Luau libraries fail at. See [below](#when-threads-get-closed).
 
 ### Where it isn't
@@ -60,8 +60,8 @@ There are two ways for a thread to be closed after its listener finished:
 - Libraries take turns in short rounds, so that a slow moment doesn't only affect one of them.
 - The best round counts, as background noise only ever adds time. Each library is loaded five times and the median of these copies is used, then the lowest of {runs} runs.
 - "Fire (payload size)" subtracts the time of firing without arguments, measured in the same rounds. It uses the median of the runs, as noise can also make a difference smaller. For LemonSignal v1, the time without arguments is also without the extra one.
-- A library "fails" an operation if it errors, doesn't call every listener or doesn't pass on every argument.
-- NamedSignal is measured with the settings that live servers use by default, unless it says "Studio mode".
+- A library "fails" a benchmark if it errors, doesn't call every listener or doesn't pass on every argument.
+- NamedSignal is measured with the settings that live servers use by default, "Studio mode" shows the performance during a Studio playtest.
 - SomeSignal is measured in its default mode, "Async". Its "Sync" mode doesn't use other threads, so listeners that yield hold up the fire.
 - LuauSignal has a slightly different API: its methods are lowercase, and `connect` returns a function to disconnect with. The benchmark calls these directly, so adapting to them doesn't add to its times.
 - Disconnecting goes from the oldest listener to the newest, which is the slowest order for singly linked lists like GoodSignal's.

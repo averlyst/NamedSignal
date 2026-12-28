@@ -1,6 +1,5 @@
 // Draws the charts of Benchmarks.astro and updates them when a control changes.
 import {
-	BASELINES,
 	MAIN,
 	SCENARIOS,
 	VARIANT,
@@ -87,7 +86,8 @@ export function setupBenchmarks(root: HTMLElement): void {
 			})
 			.sort((a, b) => a.time - b.time);
 		const failed = libraries.filter(({ id }) => getTime(scenario, id, index) === undefined);
-		const [baseline] = findBaselines(sorted);
+		// Speeds are relative to the slowest library
+		const baseline = getCompetitors(sorted).at(-1);
 		const longest = sorted.at(-1)?.time ?? 1;
 
 		find("bars").replaceChildren(
@@ -112,25 +112,32 @@ export function setupBenchmarks(root: HTMLElement): void {
 		find("summary").textContent = [summarize(sorted, failed), summarizeFailed(failed)].filter(Boolean).join(" ");
 	}
 
-	/** How NamedSignal compares with what most people use, and which library is the fastest if it's not NamedSignal. */
+	/** How NamedSignal compares with the fastest and slowest of the other libraries. */
 	function summarize(sorted: Result[], failed: Library[]): string {
 		if (!sorted.length && !failed.length) return "Select a library to compare.";
 		const main = sorted.find(({ library }) => library.id === MAIN);
-		if (!main) return "";
+		const competitors = getCompetitors(sorted);
+		if (!main || !competitors.length) return "";
 
-		const [next] = sorted.filter(({ library }) => library.id !== MAIN && library.id !== VARIANT);
-		const fastest = next && main.time / next.time >= 1.05 ? `${next.library.name} is the fastest here. ` : "";
-		const comparisons = findBaselines(sorted).map(({ library, time }) => {
+		const compare = ({ library, time }: Result): string => {
 			const speedup = time / main.time;
-			if (speedup >= 1.05) return `is ${formatRatio(speedup)}× as fast as ${library.name}`;
-			if (speedup > 1 / 1.05) return `is about as fast as ${library.name}`;
-			return `takes ${formatRatio(1 / speedup)}× as long as ${library.name}`;
-		});
-		return fastest + (comparisons.length ? `NamedSignal ${comparisons.join(" and ").replace(" and is ", " and ")}.` : "");
+			if (speedup >= 1.05) return `${formatRatio(speedup)}× faster than ${library.name}`;
+			if (speedup > 1 / 1.05) return `about as fast as ${library.name}`;
+			return `${formatRatio(1 / speedup)}× slower than ${library.name}`;
+		};
+		const fastest = competitors[0];
+		const slowest = competitors[competitors.length - 1];
+		if (fastest === slowest) return `NamedSignal is ${compare(fastest)}.`;
+
+		// NamedSignal can be the fastest or slowest itself, then it's compared with the one next to it
+		const fastestRank = fastest.time < main.time ? "fastest" : "next fastest";
+		const slowestRank = slowest.time > main.time ? "slowest" : "next slowest";
+		return `NamedSignal is ${compare(fastest)} (${fastestRank}) and ${compare(slowest)} (${slowestRank}).`;
 	}
 
-	function findBaselines(results: Result[]): Result[] {
-		return BASELINES.flatMap((id) => results.find(({ library }) => library.id === id) ?? []);
+	/** The results of other libraries, in the same order. */
+	function getCompetitors(results: Result[]): Result[] {
+		return results.filter(({ library }) => library.id !== MAIN && library.id !== VARIANT);
 	}
 
 	function summarizeFailed(failed: Library[]): string {

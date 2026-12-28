@@ -26,8 +26,6 @@ export interface Scenario {
 export const MAIN = "NamedSignal";
 /** The same library with other settings, which doesn't count as a competitor. */
 export const VARIANT = "NamedSignalFull";
-/** What most people switch from, so speedups are relative to these. */
-export const BASELINES = ["BindableEvent", "GoodSignal"];
 /** The number of listeners or arguments that is selected at first. */
 export const DEFAULT_COUNT = 10;
 
@@ -35,27 +33,27 @@ const scenarios: (Omit<Scenario, "unit"> & Partial<Scenario>)[] = [
 	{
 		id: "fire",
 		label: "Fire",
-		description: "Time to fire a signal with {n}.",
+		description: "Time to fire with {n}.",
 		purpose: "What signals usually spend the most time on. The listeners do nothing, so this is only the cost of calling them.",
 	},
 	{
 		id: "fireYielding",
 		label: "Fire (yielding)",
-		description: "Time to fire a signal with {n}, including yielding and resuming each.",
+		description: "Time to fire with {n} that yield.",
 		purpose: "Listeners that yield, such as with task.wait, each need their own thread. This shows how well a library reuses those.",
 	},
 	{
 		id: "firePayload",
 		label: "Fire (payload size)",
-		description: "Time that {n} add to firing a signal with 10 listeners.",
+		description: "Time that {n} add to firing with 10 listeners.",
 		purpose: "Shows what passing data costs, as some libraries copy it for every listener. The cost of calling them is left out.",
 		unit: "argument",
 	},
 	{
 		id: "fireClosed",
 		label: "Fire (threads closed)",
-		description: "Time to fire a signal with {n} that yield and resume, closing every thread after a single use.",
-		purpose: "The worst case for reusing threads, as none are left. This shows if a library can handle that, and what new threads cost.",
+		description: "Time to fire with {n} that yield, w/o reusable threads.",
+		purpose: "The worst case for reusing threads, when every thread is closed externally. This shows if a library can handle that, and what new threads cost.",
 	},
 	{
 		id: "connect",
@@ -78,13 +76,13 @@ const scenarios: (Omit<Scenario, "unit"> & Partial<Scenario>)[] = [
 	{
 		id: "once",
 		label: "Once",
-		description: "Time to connect a listener with Once, then fire the signal.",
-		purpose: "For events that only need to be handled one time. Covers connecting, firing and disconnecting together.",
+		description: "Time to connect with Once, then fire.",
+		purpose: "For events that only need to be handled once. Covers connecting, firing and disconnecting together.",
 	},
 	{
 		id: "wait",
 		label: "Wait",
-		description: "Time to fire a signal and resume a thread that calls Wait in a loop.",
+		description: "Time to fire and resume a thread that calls Wait in a loop.",
 		purpose: "For code that pauses until something happens. Covers resuming it and starting to wait again.",
 	},
 ];

@@ -53,13 +53,11 @@ import { fireSpeedup } from "../../lib/benchmarks";
 
 ## Richer Autofill
 
-Named parameters, the key feature of NamedSignal, provide more semantic information than just the type alone.
-
-Simply use the function type syntax to define names!
+Reduce the need for heavy documentation by using named parameters.
 
 ```luau {2}
 local catEvent = Signal.new<<
-	(name: string) -> ()
+	(name: string) -> () -- Simply use function types to define names!
 >>()
 
 -- Parameter names and types get auto-filled!
@@ -85,7 +83,7 @@ stringAdded:Fire(100)
 
 ## Deferred Mutations
 
-Defer mutations for more predictable and consistent behavior, eliminating edge cases.
+Eliminate edge cases by deferring changes to signals and connections for more predictable behavior.
 
 ```luau {4, 8-9}
 local connection: Signal.Connection
@@ -103,6 +101,8 @@ signal:Fire() --> "meow"
 ```
 
 :::note[Why?]
+A signal's main use is for decoupling systems: one system should not depend on another. However, typical signal libraries can allow actions that could inadvertently tie systems together, such as a listener disconnecting another listener, creating order and timing related bugs.
+
 Invocation is treated as sending a message to a snapshot of listeners; every listener that was connected at the time of `:Fire()` should get the message.
 
 Have code that relies on immediate changes? There's an [escape hatch](/NamedSignal/api-reference/deferred-mutations/#the-ability-to-opt-out).
@@ -112,11 +112,11 @@ Read more about deferred mutations on the [dedicated page](/NamedSignal/api-refe
 
 ## Performance
 
-While NamedSignal was primarily designed with DX in mind, it's also optimized to perform well in the majority of use cases: from light signals to extremes with thousands of connections.
+While NamedSignal is DX-focused, care was also taken to optimize performance for all use-cases: from the lightest signals with no one listening, to extremes with hundreds of connections.
 
-Its dispatcher only resumes another thread when a listener yields, instead of once per listener. Firing a signal with 10 listeners is **over {fireSpeedup("BindableEvent", 10)}× as fast** as with a BindableEvent and **over {fireSpeedup("GoodSignal", 10)}× as fast** as with GoodSignal, and the gap grows with more of them.
+Its dispatcher only spends time resuming another thread when one is actually needed *(when a listener yields)*, instead of for every listener. Firing with 10 listeners is **over *{fireSpeedup("BindableEvent", 10)}×* faster** than a BindableEvent and **over *{fireSpeedup("GoodSignal", 10)}×* faster** than GoodSignal, and the gap grows with more of them.
 
-Other operations have different winners. [Compare them yourself](/NamedSignal/additional-info/benchmarks/), or read about the [optimizations](/NamedSignal/additional-info/performance/).
+Some other operations have different winners. [Compare them yourself](/NamedSignal/additional-info/benchmarks/), or read about the [optimizations](/NamedSignal/additional-info/performance/).
 
 ## Interested?
 
@@ -129,7 +129,10 @@ Other operations have different winners. [Compare them yourself](/NamedSignal/ad
 
 <div class="av-disclosure">
 	<a href="https://scds.igottic.com">
-		<img src="/NamedSignal/oib-rating.svg" alt="SCDS AI usage disclosure badge: OIB" width="72" height="69" />
+		<img src="/NamedSignal/oib-rating.svg" alt="SCDS AI usage disclosure badge: OIB" width="80" height="auto" />
 	</a>
-	<p>Occasional AI usage for implementation, not impacting experience.</p>
+	<div align="center">
+		<p>**SCDS·2 - OIB**</p>
+		<p style="max-width: 40ch;">AI was used to write tests and benchmarks, and some components of the documentation theme</p>
+	</div>
 </div>
