@@ -119,7 +119,7 @@ jobs:
       - name: Authenticate pesde with GitHub
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: pesde auth login --index https://github.com --token "Bearer $GITHUB_TOKEN"
+        run: pesde auth --index https://github.com login --token "Bearer $GITHUB_TOKEN"
 
       # pesde refuses to publish without an up-to-date lockfile
       - name: Install dependencies
