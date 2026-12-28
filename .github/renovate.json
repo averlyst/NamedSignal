@@ -1,0 +1,27 @@
+{
+	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
+	"extends": ["config:recommended"],
+	"dependencyDashboard": { "enabled": false },
+	"packageRules": [
+		{
+			"description": "Only manage the shared docs theme for now. Remove this rule to get updates for everything else too.",
+			"matchPackageNames": ["*"],
+			"enabled": false
+		},
+		{
+			"description": "Roll out each release of the shared AvuraSoft docs theme as soon as the docs build passes. Major versions open a pull request to review instead.",
+			"matchPackageNames": ["@avurasoft/starlight-theme"],
+			"enabled": true,
+			"schedule": ["at any time"],
+			"minimumReleaseAge": null,
+			"commitMessagePrefix": "docs:",
+			"commitMessageTopic": "the docs theme"
+		},
+		{
+			"matchPackageNames": ["@avurasoft/starlight-theme"],
+			"matchUpdateTypes": ["minor", "patch"],
+			"automerge": true,
+			"dependencyDashboardApproval": false
+		}
+	]
+}

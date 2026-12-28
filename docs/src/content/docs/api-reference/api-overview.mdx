@@ -1,0 +1,183 @@
+---
+title: API Overview
+description: The NamedSignal module, its Signal and Connection classes, types, and configuration values.
+---
+
+import { Badge } from "@astrojs/starlight/components";
+import ReadBadge from "../../../components/ReadBadge.astro";
+
+Overview of the NamedSignal API — the module Interface, `Signal` and `Connection` Classes, Types, and Configuration values.
+
+## Interface
+
+### Constructors
+
+| Property | Type | Description |
+| - | - | - |
+| <ReadBadge /> `.new()` | `<Signature>() -> (Signal<Signature>)` | Returns a new [`Signal`](#signal). |
+| <ReadBadge /> `.wrap()` | <code>&lt;RBXSignal&gt;(rbxSignal: RBXSignal) -> (<a href="#wrapsignal-type">WrapSignal&lt;RBXSignal&gt;</a>)</code> | Returns a new [`Signal`](#signal) that fires when the given `RBXScriptSignal` fires. |
+
+:::caution[Destroy temporary wraps]
+As `Signal.wrap()` makes a connection to the given `RBXScriptSignal`, not calling `:Destroy()` on temporary wraps can cause **memory leaks**!
+:::
+
+## Classes
+
+For simplicity, the exact types used such as generics or [User-Defined Type Functions (UDTFs)](https://luau.org/types/type-functions/) are not shown in this reference.
+
+Methods marked <Badge text="-Now" /> also have an [immediate mode](/NamedSignal/api-reference/deferred-mutations/#the-ability-to-opt-out) equivalent with the same signature, named by adding `Now` to the end. For example, `:Connect()` becomes `:ConnectNow()`.
+
+### `Signal` {#signal}
+
+| Member | Type | Description |
+| - | - | - |
+| <ReadBadge /> `:CancelAllMutations()` | `(self: Signal) -> ()` | Cancels all deferred mutations that have not yet been processed on the `Signal`. |
+| <ReadBadge /> `:GetConnections()` | `(self: Signal) -> ({Connection})` | Returns an array of active [`Connection`](#connection)s on this `Signal` ordered from oldest to newest. |
+| <ReadBadge /> `:DisconnectAll()` <Badge text="-Now" /> | `(self: Signal) -> ()` | Disconnects all connections from the `Signal`. |
+| <ReadBadge /> `:Destroy()` <Badge text="-Now" /> | `(self: Signal) -> ()` | Destroys the `Signal`, disconnecting all connections in the process, and cancelling further mutations. |
+| <ReadBadge /> `:Connect()` <Badge text="-Now" /> | `(self: Signal, func: (...any) -> ()) -> (Connection)` | Connects the given function to the `Signal` and returns a [`Connection`](#connection) that represents it. |
+| <ReadBadge /> `:Once()` <Badge text="-Now" /> | `(self: Signal, func: (...any) -> ()) -> (Connection)` | Connects the given function to the `Signal` for a single invocation and returns a [`Connection`](#connection) that represents it. |
+| <ReadBadge /> `:Wait()` <Badge text="-Now" /> | `(self: Signal) -> (...any)` | Yields the calling thread until the `Signal` fires, and returns any arguments provided by it. |
+| <ReadBadge /> `:Fire()` <Badge text="-Now" /> | `(self: Signal, ...any) -> ()` | Calls all connected functions and resumes all waiting threads with the given arguments. |
+
+:::note[`:Wait()`/`:WaitNow()` can be resumed externally]
+Unlike common implementations of `Signal:Wait()`, NamedSignal's can be safely resumed externally, without causing unexpected issues!
+:::
+
+:::note[Immediate-mode interruptors]
+`Signal:DisconnectAllNow()` and `Signal:DestroyNow()` immediately interrupt the dispatch of listeners.
+:::
+
+### `Connection` {#connection}
+
+| Member | Type | Description |
+| - | - | - |
+| <ReadBadge /> `.Signal` | <code><a href="#signal">Signal</a></code> | The [`Signal`](#signal) that this `Connection` is from. |
+| <ReadBadge /> `.Connected` | `boolean` | Describes whether the `Connection` is active. |
+| <ReadBadge /> `.Callback` | `(...any) -> ()` | The callback function of this `Connection`. |
+| <ReadBadge /> `:Disconnect()` <Badge text="-Now" /> | `(self: Connection) -> ()` | Disconnects the `Connection` from the `Signal`. |
+| <ReadBadge /> `:Reconnect()` <Badge text="-Now" /> | `(self: Connection) -> ()` | Reconnects the `Connection` to the `Signal`. |
+| <ReadBadge /> `:Destroy()` <Badge text="-Now" /> | `(self: Connection) -> ()` | Destroys the `Connection`. |
+
+:::note[`:Once()` is still once when `:Reconnect()`ing]
+`:Once()` connections **retain their behavior when reconnected**, they disconnect again on the next invocation!
+:::
+
+## Types
+
+### `Signal<Signature>` {#signal-type}
+
+The UDTF-managed `Signal` type. See [`Signal (Class)`](#signal) for API.
+
+#### Usage {#signal-type-usage}
+
+```luau
+local helloEvent = Signal.new() :: Signal.Signal<(subject: "world") -> ()>
+```
+
+### `Connection<Signature>` {#connection-type}
+
+The `Connection` type. See [`Connection (Class)`](#connection) for API.
+
+#### Usage {#connection-type-usage}
+
+```luau {2}
+local helloEvent = Signal.new() :: Signal.Signal<(subject: "world") -> ()>
+local helloConnection: Signal.Connection<(subject: "world") -> ()>
+
+helloConnection = helloEvent:Connect(function(subject: "world")
+	print(`Hello, {subject}!`)
+end)
+```
+
+### `WrapSignal<RbxSignal>` {#wrapsignal-type}
+
+A [`Signal`](#signal-type) type that infers a signature from the given `RBXScriptSignal` when available.
+
+#### Usage {#wrapsignal-type-usage}
+
+```luau {2}
+-- As a type:
+type Heartbeat = Signal.WrapSignal<typeof(game:GetService("RunService").Heartbeat)>
+
+-- Or inferred from constructor:
+local heartbeatEvent = Signal.wrap(game:GetService("RunService").Heartbeat)
+```
+
+### `WrapConnection<RbxSignal>` {#wrapconnection-type}
+
+A [`Connection`](#connection-type) type that infers a signature from the given `RBXScriptSignal` when available.
+
+#### Usage {#wrapconnection-type-usage}
+
+```luau {2}
+local heartbeatEvent = Signal.wrap(game:GetService("RunService").Heartbeat)
+local heartbeatConnection: Signal.WrapConnection<typeof(game:GetService("RunService").Heartbeat)>
+
+heartbeatConnection = heartbeatEvent:Connect(function(deltaTime: number)
+	print(`deltaTime: {deltaTime}`)
+end)
+```
+
+### `GenericSignal<Params...>` {#genericsignal-type}
+
+The pure generics `Signal` type. See [`Signal (Class)`](#signal) for API.
+
+Exists as a workaround for types that can't be serialized by UDTFs, such as recursive signals with themselves in their parameters, and for backwards compatibility with other Signal implementations.
+
+#### Usage {#genericsignal-type-usage}
+
+```luau
+local helloEvent = Signal.new() :: Signal.GenericSignal<"world">
+```
+
+:::tip
+To define both regular parameters and variadic parameters, wrap them in parentheses to form a type pack:
+
+```luau
+Signal.GenericSignal<("meow", ...":3")>
+```
+
+:::
+
+### `GenericConnection<Params...>` {#genericconnection-type}
+
+The pure generics `Connection` type. See [`Connection (Class)`](#connection) for API.
+
+Exists as a workaround for types that can't be serialized by UDTFs, such as recursive signals with themselves in their parameters, and for backwards compatibility with other Signal implementations.
+
+#### Usage {#genericconnection-type-usage}
+
+```luau {2}
+local helloEvent = Signal.new() :: Signal.GenericSignal<"world">
+local helloConnection: Signal.GenericConnection<"world">
+
+helloConnection = helloEvent:Connect(function(subject: "world")
+	print(`Hello, {subject}!`)
+end)
+```
+
+## Configuration
+
+These constants are located near the top of the script and may be configured by the developer. They are set to the recommended values by default, and should not need to be changed.
+
+:::caution[No stability guarantee]
+Flags are unstable and subject to change or removal. They are set to the recommended values by default, only change these if you know what you're doing.
+:::
+
+### `ERROR_INFO_MODE` {#config-error-info-mode}
+
+Controls the quality of error information provided in the output in exchange for performance.
+
+- `"Auto"` uses `"Full"` in Roblox Studio, and `"Warn"` in production.
+- `"Full"` uses `task.spawn` when available, providing the full error traceback with jump-to functionality, at the cost of worse performance.
+- `"Warn"` uses `coroutine.resume` but outputs the error message with a simplified traceback. Better performance than `"Full"`.
+- `"None"` uses `coroutine.resume` but provides no error information. Best performance but not recommended for typical use.
+
+`"Auto"` is the recommended default.
+
+This only affects listener dispatch. Threads resumed by `Wait`/`WaitNow` always use `task.spawn` when available.
+
+```luau
+const ERROR_INFO_MODE: "Auto" | "Full" | "Warn" | "None" = "Auto"
+```

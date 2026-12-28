@@ -1,0 +1,102 @@
+---
+title: Installation
+description: Install NamedSignal from GitHub, pesde, Ember, Wally, or build it from source.
+---
+
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+NamedSignal is available through multiple channels, such as pesde, Ember and Wally, and standalone builds on GitHub.
+
+<Tabs syncKey="installation">
+<TabItem label="GitHub" icon="github">
+
+[Download](https://github.com/averlyst/NamedSignal/releases/latest/download/Signal.rbxm) the `Signal.rbxm` model from the [Latest Release](https://github.com/averlyst/NamedSignal/releases/latest), and place it in your desired location.
+
+You can then require the module and use it in your codebase.
+
+</TabItem>
+<TabItem label="Pesde (Recommended)">
+
+[Pesde](https://pesde.dev) is the recommended package manager to use for NamedSignal, as it supports types right out of the box.
+
+Run the following commands in your terminal:
+
+```bash
+pesde add averlyst/namedsignal
+pesde install
+```
+
+</TabItem>
+<TabItem label="Ember">
+
+[Ember](https://emberpm.dev) is a package manager for Luau that also keeps types out of the box.
+
+Run the following commands in your terminal:
+
+```bash
+embr add averlyst/namedsignal
+embr install
+```
+
+Then require it through the `@packages` alias that `embr install` adds to your `.luaurc`:
+
+```luau
+local Signal = require("@packages/namedsignal")
+```
+
+</TabItem>
+<TabItem label="Wally">
+
+[Wally](https://wally.run) is the legacy industry standard, but has its shortcomings. Namely, it lacks support for type exports out of the box.
+
+Add the following to your `wally.toml` dependencies:
+
+```toml title="wally.toml"
+Signal = "nowoshire/namedsignal@^2.0.0"
+```
+
+Then run:
+
+```bash
+wally install
+```
+
+#### Fixing package types
+
+Wally packages lose their type exports. To fix this, you can use the [`wally-package-types`](https://github.com/JohnnyMorganz/wally-package-types) CLI tool.
+
+You can install this tool with [Cargo](https://crates.io/):
+
+```bash
+cargo install wally-package-types
+```
+
+:::caution[Important]
+Do not install `wally-package-types` using other toolchain managers, you will likely run into issues with modern Luau syntax being unsupported.
+Use Cargo to ensure dependencies are up to date for proper functionality.
+:::
+
+After installing packages, run:
+
+```bash
+rojo sourcemap default.project.json --output sourcemap.json
+wally-package-types --sourcemap sourcemap.json Packages/
+```
+
+See the README.md file in [JohnnyMorganz's repository](https://github.com/JohnnyMorganz/wally-package-types) for more information about this tool.
+
+</TabItem>
+<TabItem label="Rojo (From Source)">
+
+If you prefer, you can build NamedSignal directly from source using Rojo.
+
+```bash
+git clone https://github.com/averlyst/NamedSignal.git
+cd NamedSignal
+rojo build --output "Signal.rbxm"
+```
+
+Then insert the built `Signal.rbxm` into your desired location.
+
+</TabItem>
+</Tabs>

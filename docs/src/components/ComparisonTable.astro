@@ -1,0 +1,38 @@
+---
+// A table comparing NamedSignal with another library, filled with ComparisonRows.
+interface Props {
+	library: string;
+}
+const { library } = Astro.props;
+---
+
+<div class="comparison">
+	<table>
+		<thead>
+			<tr><th>Feature</th><th>NamedSignal</th><th>{library}</th></tr>
+		</thead>
+		<tbody><slot /></tbody>
+	</table>
+</div>
+
+<style>
+	.comparison {
+		overflow-x: auto;
+	}
+
+	table {
+		min-width: 36rem;
+	}
+
+	table :global(td:first-child) {
+		width: 18%;
+	}
+
+	table :global(td:not(:first-child)) {
+		width: 41%;
+	}
+
+	table :global(td strong:first-child) {
+		color: var(--sl-color-white);
+	}
+</style>

@@ -9,12 +9,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- test: Added a test suite and a benchmark that run in [Lute](https://github.com/luau-lang/lute), with `lute test tests` and `lute run bench/signal.luau [git ref...]`.
+- docs: Added [interactive benchmarks](https://docs.averlyst.dev/NamedSignal/additional-info/benchmarks/) comparing NamedSignal with other signal libraries in Roblox.
+
+### Changed
+
+- docs: Rebuilt the [documentation](https://docs.averlyst.dev/NamedSignal/) with Astro Starlight and the AvuraSoft theme.
+- Implement `coroutine.finally` to eagerly remove terminal threads from cache, reducing misses.
+  - Eliminates spawning of new threads when cached threads get closed externally in most scenarios; adds a small cost to new thread creation.
+- perf: Dispatch threads now reuse their state instead of allocating a table on every fire.
+- perf: Faster fires on signals without connections, faster connecting, and fewer allocations in `Wait` and `WaitNow`.
+  - Uses more memory: a signal with one connection goes from about 400 to 525 bytes.
+  - Fires where many listeners yield are slightly slower, by about 7% with 10 of them.
+- Listeners added with `ConnectNow`, `OnceNow` or `WaitNow` during a fire now always run in that same fire. Previously, they could be left out when added by the last listener.
+  - Calling `WaitNow` in an endless loop therefore never leaves the current fire, use `Wait` in loops instead.
+- A listener that moves itself to the end with `DisconnectNow` and `ReconnectNow` now runs again at the end of the same fire, unless it was already the last one.
+
+### Fixed
+
+- Fixed a regression in v2.3.x where later listeners ran again when a listener yielded and its connection was disconnected by the time it resumed. This included any `Once` listener that yields.
+- Fixed a regression in v2.3.x where `DisconnectNow` on the next listener in line did not stop it from being dispatched.
+- Fixed listener errors not being reported outside of Roblox Studio with `ERROR_INFO_MODE` set to `"Auto"`.
+- Fixed an infinite loop when firing after `Reconnect` or `ReconnectNow` on a connection that wasn't the last one, and reconnected connections that could no longer be disconnected.
+- Fixed listeners connected with `ConnectNow` inside a `Once` listener running twice in the same fire.
+- Fixed listeners being skipped when `DisconnectNow` and `ReconnectNow` were used during a fire to move the running listener, or to move the next one after the running listener was disconnected.
+- Fixed a fire ending early when a nested `FireNow` destroyed the connection that was running.
+- Fixed mutations being lost when they were queued after a re-entrant fire that had no connections left.
+- Fixed a nested `FireNow` causing later deferred mutations in the same fire to apply immediately.
+- Fixed trailing `nil` arguments being dropped by re-entrant fires, `Wait` and `WaitNow`.
+- Fixed a regression in v2.3.x where yielding listeners could be resumed too early after something resumed an idle dispatch thread, such as an engine method finishing after the listener that called it.
+
 ## [2.3.6] - 2026-12-14
 
 ### Added
 
-- NamedSignal is now published to [Ember](https://emberpm.dev/package/averlyst/namedsignal), and the README and
-  installation docs cover installing it with `embr`.
+- NamedSignal is now published to [Ember](https://emberpm.dev/package/averlyst/namedsignal), and the README and installation docs cover installing it with `embr`.
 
 ### Fixed
 

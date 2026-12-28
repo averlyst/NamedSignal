@@ -178,6 +178,10 @@ export type GenericConnection<Params... = ...any> = BaseConnection<GenericSignal
 export type InternalConnection = internal<GenericConnection> & {
 	_prev: InternalConnection?,
 	_next: InternalConnection?,
+	-- The signal's list is sorted by this. Kept when disconnected, and 0 until connected for the first time.
+	_order: number,
+	-- Only on the stand-ins made by preservePosition
+	_movedTo: InternalConnection?,
 	Signal: InternalSignal,
 }
 
@@ -327,6 +331,7 @@ export type SignalMutation =
 	| {
 		-- Re-entrant fire
 		f: nil,
+		n: number, -- Argument count, preserves trailing nils
 		[number]: unknown,
 	}
 
@@ -334,15 +339,12 @@ export type SignalMutation =
 export type InternalSignal = GenericSignal & {
 	_head: InternalConnection?,
 	_tail: InternalConnection?,
-	_firing: true?,
+	_firing: boolean,
 	_mutations: {
 		-- [mutation depth]: {...}
 		[number]: { SignalMutation },
 	},
 	_wrapConnection: RBXScriptConnection?,
-
-	-- Used to preserve iteration when an immediate-mode disconnection happens.
-	_pTail: InternalConnection?,
 }
 
 export type WrapSignal<OtherSignal> = Signal<SignatureFromSignal<OtherSignal>>

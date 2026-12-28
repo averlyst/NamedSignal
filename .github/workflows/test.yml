@@ -1,0 +1,26 @@
+# Runs the test suite in Lute, on pushes, on pull requests, and before a release is published (see release.yml).
+
+name: Test
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: CompeyDev/setup-rokit@v0.2.1
+        with:
+          cache: true
+
+      - name: Run the tests
+        run: lute test tests

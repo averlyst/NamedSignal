@@ -1,0 +1,10 @@
+import ComparisonRow from "../components/ComparisonRow.astro";
+
+<ComparisonRow feature="Thread edge cases" namedTitle="✅ Safely caught and handled" otherTitle="⚠️ No coroutine.status check">
+	<Fragment slot="named">
+		<p>Cached threads are checked before reuse, ensuring listeners are always dispatched correctly.</p>
+	</Fragment>
+	<Fragment slot="other">
+		<p>Doesn't check thread status before reuse, so [firing errors](/NamedSignal/additional-info/benchmarks/#when-threads-get-closed) and skips listeners after a cached thread is closed externally.</p>
+	</Fragment>
+</ComparisonRow>

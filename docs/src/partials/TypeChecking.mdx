@@ -1,0 +1,10 @@
+import ComparisonRow from "../components/ComparisonRow.astro";
+
+<ComparisonRow feature="Type-checking" namedTitle="Named parameters and wrap inference" otherTitle="Standard generic types">
+	<Fragment slot="named">
+		<p>Uses [type functions](https://luau.org/types/type-functions/) to support [parameter names](/NamedSignal/api-reference/api-overview/#signal-type) and [`Signal.wrap()`](/NamedSignal/api-reference/api-overview/#wrapsignal-type) inference, which reduces the need to look up parameters in documentation.</p>
+	</Fragment>
+	<Fragment slot="other">
+		<p>Has type-checking but lacks parameter names, so you have to refer to documentation when types alone are insufficient.</p>
+	</Fragment>
+</ComparisonRow>

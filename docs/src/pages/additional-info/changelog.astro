@@ -1,0 +1,22 @@
+---
+import { getEntry, render } from "astro:content";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+
+const entry = await getEntry("changelog", "changelog");
+if (!entry) throw new Error("CHANGELOG.md wasn't loaded, see src/content.config.ts");
+const { Content, headings } = await render(entry);
+---
+
+<StarlightPage
+	frontmatter={{
+		title: "Changelog",
+		description: "Notable changes in every version of NamedSignal.",
+		editUrl: "https://github.com/averlyst/NamedSignal/edit/main/CHANGELOG.md",
+		lastUpdated: false,
+		// Only versions, as "Added", "Changed" and "Fixed" repeat for each of them
+		tableOfContents: { maxHeadingLevel: 2 },
+	}}
+	headings={headings}
+>
+	<Content />
+</StarlightPage>
